@@ -1,0 +1,209 @@
+// Conteúdo de RA: carrega o modelo .glb e controla, passo a passo, a animação
+// de montagem, as peças em destaque, as setas, os alertas e os rótulos.
+// Tudo fica dentro de "raiz", que o app prende ao marcador (ou à bancada 3D).
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { criarSetaReta, criarSetaCurva } from './setas.js';
+import { criarIconeAlerta, criarRotulo, criarEtiqueta } from './alertas.js';
+
+const COR_DESTAQUE = new THREE.Color(0xffb300);
+const OPACIDADE_EM_CORTE = 0.34;
+const PAUSA_INICIAL = 0.7; // segundos com a peça parada antes do movimento
+const PAUSA_FINAL = 1.6; // segundos com a peça montada antes de repetir
+
+export class ConteudoRA {
+  constructor(roteiro) {
+    this.roteiro = roteiro;
+    this.raiz = new THREE.Group();
+    this.raiz.name = 'ConteudoRA';
+    this.indicadores = new THREE.Group(); // setas, alertas e rótulos do passo atual
+    this.raiz.add(this.indicadores);
+
+    this.indice = -1;
+    this.tempoNoPasso = 0;
+    this.relogio = 0;
+    this.destacadas = [];
+    this.emCorte = [];
+  }
+
+  get totalPassos() {
+    return this.roteiro.passos.length;
+  }
+
+  async carregar(aoProgredir) {
+    const { arquivo, clipe, escala = 1, posicao = [0, 0, 0], rotacaoY = 0, naoDestacar = [] } = this.roteiro.modelo;
+
+    const gltf = await new GLTFLoader().loadAsync(arquivo, (evento) => {
+      if (evento.total) aoProgredir?.(evento.loaded / evento.total);
+    });
+
+    this.modelo = gltf.scene;
+    this.raiz.add(this.modelo, criarSombra(this.modelo));
+    this.raiz.scale.setScalar(escala);
+    this.raiz.position.set(...posicao);
+    this.raiz.rotation.y = THREE.MathUtils.degToRad(rotacaoY);
+
+    // Cada malha ganha um material próprio, para destacar uma peça sem acender as outras
+    this.modelo.traverse((objeto) => {
+      if (!objeto.isMesh) return;
+      objeto.userData.destacavel = !naoDestacar.includes(objeto.material.name);
+      objeto.material = objeto.material.clone();
+      objeto.userData.emissivoOriginal = objeto.material.emissive.clone();
+    });
+
+    // A animação nunca toca sozinha: a cada quadro o app escolhe o instante do clipe
+    const animacao = gltf.animations.find((a) => a.name === clipe) ?? gltf.animations[0];
+    if (animacao) {
+      this.misturador = new THREE.AnimationMixer(this.modelo);
+      this.acao = this.misturador.clipAction(animacao);
+      this.acao.play();
+      this.duracao = animacao.duration;
+    }
+  }
+
+  irParaPasso(indice) {
+    this.indice = THREE.MathUtils.clamp(indice, 0, this.totalPassos - 1);
+    this.tempoNoPasso = 0;
+    const passo = this.roteiro.passos[this.indice];
+
+    this._limparIndicadores();
+    this._cortar(passo.corte ? this.roteiro.modelo.corte ?? [] : []);
+    this._destacar(passo.destaques ?? []);
+
+    for (const seta of passo.setas ?? []) {
+      this.indicadores.add(seta.tipo === 'curva' ? criarSetaCurva(seta) : criarSetaReta(seta));
+    }
+    for (const alerta of passo.alertas ?? []) {
+      if (alerta.posicao) this.indicadores.add(criarIconeAlerta(alerta));
+    }
+    for (const rotulo of passo.rotulos ?? []) {
+      this.indicadores.add(criarRotulo(rotulo));
+    }
+    for (const etiqueta of passo.etiquetas ?? []) {
+      this.indicadores.add(criarEtiqueta(etiqueta));
+    }
+
+    this._aplicarInstante();
+    return passo;
+  }
+
+  // Recomeça a animação do passo atual
+  repetir() {
+    this.tempoNoPasso = 0;
+  }
+
+  atualizar(dt) {
+    if (this.indice < 0) return;
+    this.relogio += dt;
+    this.tempoNoPasso += dt;
+    this._aplicarInstante();
+
+    const brilho = 0.3 + 0.28 * Math.sin(this.relogio * 5);
+    for (const malha of this.destacadas) malha.material.emissiveIntensity = brilho;
+    for (const indicador of this.indicadores.children) indicador.userData.atualizar?.(this.relogio);
+  }
+
+  // Leva o clipe de animação ao instante certo para o passo atual
+  _aplicarInstante() {
+    if (!this.acao) return;
+    const passo = this.roteiro.passos[this.indice];
+    let instante = passo.tempo ?? 0;
+
+    if (passo.animacao) {
+      const { inicio, fim } = passo.animacao;
+      const duracao = fim - inicio;
+      const ciclo = PAUSA_INICIAL + duracao + PAUSA_FINAL;
+      const local = (this.tempoNoPasso % ciclo) - PAUSA_INICIAL;
+      instante = inicio + THREE.MathUtils.clamp(local, 0, duracao);
+    }
+
+    // Um pouco antes do fim, para o clipe não voltar ao início ao chegar no último quadro
+    this.acao.time = Math.min(instante, this.duracao - 0.001);
+    this.misturador.update(0);
+  }
+
+  _destacar(nomes) {
+    for (const malha of this.destacadas) {
+      malha.material.emissive.copy(malha.userData.emissivoOriginal);
+      malha.material.emissiveIntensity = 1;
+    }
+    this.destacadas = [];
+
+    for (const nome of nomes) {
+      const peca = this.modelo.getObjectByName(nome);
+      if (!peca) {
+        console.warn(`Roteiro: a peça "${nome}" não existe no modelo.`);
+        continue;
+      }
+      // A peça brilha na própria cor, puxada para o amarelo de destaque,
+      // para continuar reconhecível enquanto pisca
+      peca.traverse((objeto) => {
+        if (!objeto.isMesh || !objeto.userData.destacavel) return;
+        objeto.material.emissive.copy(objeto.material.color).lerp(COR_DESTAQUE, 0.35);
+        this.destacadas.push(objeto);
+      });
+    }
+  }
+
+  // Vista em corte: deixa translúcidas as peças indicadas, para mostrar o que há dentro
+  _cortar(nomes) {
+    const definir = (malha, translucida) => {
+      malha.material.transparent = translucida;
+      malha.material.opacity = translucida ? OPACIDADE_EM_CORTE : 1;
+      malha.material.depthWrite = !translucida;
+      malha.material.needsUpdate = true;
+    };
+    for (const malha of this.emCorte) definir(malha, false);
+    this.emCorte = [];
+
+    for (const nome of nomes) {
+      const peca = this.modelo.getObjectByName(nome);
+      if (!peca) {
+        console.warn(`Roteiro: a peça "${nome}" não existe no modelo.`);
+        continue;
+      }
+      peca.traverse((objeto) => {
+        if (!objeto.isMesh) return;
+        definir(objeto, true);
+        this.emCorte.push(objeto);
+      });
+    }
+  }
+
+  _limparIndicadores() {
+    for (const indicador of [...this.indicadores.children]) {
+      indicador.traverse((objeto) => {
+        if (!objeto.isSprite) objeto.geometry?.dispose();
+        objeto.material?.dispose();
+      });
+      this.indicadores.remove(indicador);
+    }
+  }
+}
+
+// Sombra suave no chão, para o modelo parecer apoiado na superfície real
+function criarSombra(modelo) {
+  const caixa = new THREE.Box3().setFromObject(modelo);
+  const tamanho = caixa.getSize(new THREE.Vector3());
+  const centro = caixa.getCenter(new THREE.Vector3());
+
+  const tela = document.createElement('canvas');
+  tela.width = tela.height = 128;
+  const ctx = tela.getContext('2d');
+  const degrade = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
+  degrade.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+  degrade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = degrade;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const sombra = new THREE.Mesh(
+    new THREE.PlaneGeometry(tamanho.x * 1.35, Math.max(tamanho.z * 1.6, tamanho.x * 0.5)),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(tela), transparent: true, depthWrite: false, toneMapped: false }),
+  );
+  sombra.name = 'Sombra';
+  sombra.rotation.x = -Math.PI / 2;
+  sombra.position.set(centro.x, 0.004, centro.z);
+  sombra.renderOrder = -1;
+  return sombra;
+}

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marcador de RA · Hiro</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #fff;
+      color: #111;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    main { width: min(520px, 100%); text-align: center; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p { margin: 0 0 14px; line-height: 1.45; color: #444; }
+    /* A margem branca em volta do quadrado preto é necessária para a detecção */
+    .marcador { padding: 9%; background: #fff; border: 1px dashed #bbb; }
+    .marcador img { display: block; width: 100%; height: auto; }
+    ol { margin: 18px 0; padding-left: 20px; text-align: left; line-height: 1.5; color: #333; }
+    .acoes { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    a, button {
+      padding: 10px 16px;
+      border: 1px solid #111;
+      border-radius: 10px;
+      background: #111;
+      color: #fff;
+      font: 600 15px/1.1 inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    a.secundario { background: #fff; color: #111; }
+    @media print {
+      .nao-imprimir { display: none; }
+      body { padding: 0; }
+      .marcador { border: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 class="nao-imprimir">Marcador de realidade aumentada</h1>
+    <p class="nao-imprimir">Imprima esta página ou deixe-a aberta em outra tela e aponte a câmera do guia para ela.</p>
+
+    <div class="marcador">
+      <img src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.8/data/images/hiro.png" alt="Marcador Hiro: quadrado preto com a palavra Hiro no centro">
+    </div>
+
+    <ol class="nao-imprimir">
+      <li>Deixe o marcador em uma superfície plana, deitado na mesa ou em pé.</li>
+      <li>Com o marcador em pé, em outra tela ou na parede, toque em <strong>Na mesa</strong> no guia para trocar para <strong>Na parede</strong>.</li>
+      <li>Mantenha o quadrado preto inteiro visível, com a margem branca em volta.</li>
+      <li>Evite reflexo de luz sobre o papel ou a tela.</li>
+    </ol>
+
+    <div class="acoes nao-imprimir">
+      <button type="button" onclick="window.print()">Imprimir</button>
+      <a class="secundario" href="index.html?modo=ra">Abrir o guia com a câmera</a>
+    </div>
+  </main>
+</body>
+</html>
