@@ -375,13 +375,6 @@ function rasgo(x0, x1, largura, raio, angulo) {
   return extrusaoY(contorno, raio - 0.6, raio + 0.2).girarX(angulo * GRAU);
 }
 
-// Mira rebatível simplificada, presa ao trilho
-function mira(x0, yTrilho) {
-  const g = bloco(x0, x0 + 22, yTrilho - 1, yTrilho + 6, -10, 10, 1.5);
-  g.extrusao(suavizarCantos([[x0 + 6, yTrilho + 6], [x0 + 16, yTrilho + 6], [x0 + 14.5, yTrilho + 20], [x0 + 7.5, yTrilho + 20]], 1, 2), -5.5, 5.5, 1);
-  g.unir(new Geometria().tubo(5, 2.4, x0 + 8, x0 + 14, 16).mover(0, yTrilho + 22.5, 0));
-  return g;
-}
 
 // Polígono regular com faces planas em cima, embaixo e nos lados
 function poligonoRegular(lados, apotema) {
@@ -421,7 +414,6 @@ function geoReceptorSuperior() {
   g.unir(extrusaoY(suavizarCantos([[-126, 14], [-104, 14], [-104, 19], [-112, 23], [-126, 19]], 1.5, 2), -9, 9, 1.5)); // defletor de estojos
   g.unir(new Geometria().revolucao([[-210, 6.2], [-209, 7], [-199, 7], [-199, 5.2], [-164, 5.2], [-162, 4]], 20).mover(0, 4, 16.5)); // auxiliar de fechamento
   g.unir(new Geometria().cilindro(1.6, -103, -29, 10).mover(0, -11.6, 15.4)); // eixo da tampa da janela
-  g.unir(mira(-190, 30));
   return g;
 }
 
@@ -461,7 +453,6 @@ function geoGuardaMao() {
   g.revolucao([[1, 24], [1, 25.5], [9, 25.5], [11, 24]], 40, { tampas: false }); // anel de fixação
   g.revolucao([[292, 24], [294, 25], [300, 25], [300, 24]], 40, { tampas: false });
   g.unir(trilho(5, 298, 22, 30));
-  g.unir(mira(272, 30));
   return g;
 }
 
@@ -686,6 +677,93 @@ function geoPino() {
     .girarY(-Math.PI / 2);
 }
 
+// ---------------------------------------------------------------- acessórios
+// Cilindro com o eixo em Y (de y0 a y1) ou em Z (de z0 a z1, que podem ser negativos)
+const cilindroY = (raio, y0, y1, seg = 20) => new Geometria().cilindro(raio, y0, y1, seg).girarY(-Math.PI / 2).girarX(-Math.PI / 2);
+const cilindroZ = (raio, z0, z1, seg = 20) =>
+  z0 >= 0 ? new Geometria().cilindro(raio, z0, z1, seg).girarY(-Math.PI / 2) : new Geometria().cilindro(raio, -z1, -z0, seg).girarY(Math.PI / 2);
+
+// Luneta LPVO (baixa ampliação variável, 1-6x) em suporte avançado sobre o trilho do receptor
+const ALTURA_DA_LUNETA = 68;
+function geoLPVO() {
+  const g = new Geometria();
+  g.revolucao(
+    [
+      [-215, 19.5], [-215, 21], [-213, 22.5], [-154, 22.5], [-152, 21.5], [-137, 21.5], [-128, 15],
+      [20, 15], [32, 17.5], [53, 17.5], [55, 16.8], [55, 15.5],
+    ],
+    SEG,
+    { tampas: false },
+  );
+  g.parede(19.5, -215, -209, SEG, -1); // ocular
+  g.parede(15.5, 49, 55, SEG, -1); // objetiva
+  g.revolucao([[-151, 21.5], [-150, 23.2], [-139, 23.2], [-138, 21.5]], SEG, { tampas: false }); // anel de ampliação
+  g.unir(bloco(-149, -141, 21, 31, -3, 3, 1.5, 1)); // alavanca do anel
+  g.unir(bloco(-75, -45, -17.5, 17.5, -17.5, 17.5, 5, 3)); // corpo das torres
+  g.unir(cilindroY(9.5, 15, 31).mover(-60, 0, 0)); // torre de elevação
+  g.unir(cilindroZ(9.5, 15, 29).mover(-60, 0, 0)); // torre de deriva
+  g.unir(cilindroZ(8.5, -27, -15).mover(-60, 0, 0)); // iluminação do retículo
+  g.mover(0, ALTURA_DA_LUNETA, 0);
+
+  // Suporte: base presa ao trilho, duas colunas e dois anéis
+  g.unir(bloco(-114, -2, 29, 38, -12, 12, 2, 1.5));
+  for (const x of [-108, -22]) {
+    g.unir(bloco(x, x + 16, 37, ALTURA_DA_LUNETA - 13, -9, 9, 1.5, 1));
+    g.unir(new Geometria().tubo(19, 15, x, x + 16, 28).mover(0, ALTURA_DA_LUNETA, 0));
+    g.unir(cilindroZ(3.2, 12, 15.5, 12).mover(x + 8, 33.5, 0)); // porca de aperto
+  }
+  return g;
+}
+
+function geoLentesDaLuneta() {
+  return new Geometria().coroa(0, 19.5, -209, 28, -1).coroa(0, 15.5, 49, 28, 1).mover(0, ALTURA_DA_LUNETA, 0);
+}
+
+// NGAL: módulo de mira laser sobre o trilho, na frente do guarda-mão
+const EMISSORES_DO_NGAL = [[47, -15, 6.5], [47, 7, 4.8], [37.5, -3.5, 2.6]]; // [y, z, raio]
+function geoNGAL() {
+  const g = extrusaoX(suavizarCantos([[30.5, -30], [30.5, 22], [62, 22], [62, -30]], 5, 4), 205, 288, 2);
+  g.unir(bloco(210, 283, 24, 31.5, -13, 13, 1.5, 1)); // garra do trilho
+  g.unir(cilindroZ(4, 13, 17, 12).mover(232, 27.5, 0));
+  g.unir(cilindroZ(4, 13, 17, 12).mover(262, 27.5, 0));
+  g.unir(cilindroY(4.2, 62, 66, 14).mover(222, 0, -19)); // ajustes de elevação e deriva
+  g.unir(cilindroY(4.2, 62, 66, 14).mover(222, 0, 10));
+  for (const [y, z, raio] of EMISSORES_DO_NGAL) g.unir(new Geometria().tubo(raio + 2, raio, 287, 291, 20).mover(0, y, z));
+  return g;
+}
+
+function geoDetalhesDoNGAL() {
+  const g = bloco(244, 270, 61.5, 64.5, -14, 6, 1.2, 0.8); // botão de acionamento
+  for (const [y, z, raio] of EMISSORES_DO_NGAL) g.unir(new Geometria().coroa(0, raio, 288.4, 20, 1).mover(0, y, z));
+  return g;
+}
+
+// Lanterna tática na lateral direita, presa a um rasgo do guarda-mão
+const EIXO_DA_LANTERNA = 43; // distância do eixo do cano, em Z
+function geoLanterna() {
+  const g = new Geometria();
+  g.revolucao(
+    [
+      [166, 7.5], [168, 9.5], [178, 9.5], [178, 10.5], [262, 10.5], [267, 14], [296, 14], [298, 13.2], [298, 11.5],
+    ],
+    28,
+  );
+  g.parede(11.5, 293, 298, 28, -1);
+  for (let x = 184; x < 258; x += 9) g.revolucao([[x, 10.5], [x + 0.8, 11.3], [x + 3.4, 11.3], [x + 4.2, 10.5]], 28, { tampas: false }); // frisos
+  g.unir(new Geometria().tubo(13.5, 10.5, 210, 240, 24)); // abraçadeira
+  g.mover(0, 0, EIXO_DA_LANTERNA);
+  g.unir(bloco(206, 244, -8, 8, 23.2, EIXO_DA_LANTERNA - 11, 2, 1.5)); // suporte no rasgo
+  return g;
+}
+
+function geoFarolDaLanterna() {
+  return new Geometria().coroa(0, 11.5, 293, 24, 1).mover(0, 0, EIXO_DA_LANTERNA);
+}
+
+function geoBotaoDaLanterna() {
+  return new Geometria().cilindro(5.5, 163.5, 166.2, 16).mover(0, 0, EIXO_DA_LANTERNA);
+}
+
 // ---------------------------------------------------------------- montagem do glTF
 const gltf = {
   asset: { version: '2.0', generator: 'ATIVIDADE_WEBAR ferramentas/gerar-modelo.mjs' },
@@ -737,10 +815,11 @@ function acessor(dados, tipo, componente, { alvo, limites = false } = {}) {
 const FLOAT = 5126, USHORT = 5123, ARRAY_BUFFER = 34962, ELEMENT_ARRAY_BUFFER = 34963;
 let totalTriangulos = 0, totalVertices = 0;
 
-function material(nome, cor, metalico, rugosidade) {
+function material(nome, cor, metalico, rugosidade, emissivo) {
   gltf.materials.push({
     name: nome,
     pbrMetallicRoughness: { baseColorFactor: [...cor, 1], metallicFactor: metalico, roughnessFactor: rugosidade },
+    ...(emissivo ? { emissiveFactor: emissivo } : {}),
   });
   return gltf.materials.length - 1;
 }
@@ -787,6 +866,10 @@ const matMola = material('Mola', [0.2, 0.62, 0.55], 0.5, 0.4);
 const matLatao = material('Latao', [0.86, 0.66, 0.26], 1, 0.3);
 const matCobre = material('Cobre', [0.8, 0.45, 0.25], 1, 0.35);
 const matEscuro = material('Escuro', [0.02, 0.02, 0.025], 0, 1);
+const matAcessorio = material('AcessorioPreto', [0.085, 0.085, 0.095], 0.55, 0.48);
+const matAcessorioAreia = material('AcessorioAreia', [0.43, 0.36, 0.26], 0.1, 0.7);
+const matLente = material('Lente', [0.04, 0.08, 0.15], 0.9, 0.08);
+const matFarol = material('Farol', [0.95, 0.93, 0.85], 0, 0.2, [0.55, 0.52, 0.42]);
 
 // ---------------------------------------------------------------- hierarquia de peças
 // Conjunto inferior (fica parado)
@@ -819,6 +902,18 @@ no('ReceptorSuperior', {
 no('Cano', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoCano(), matAco], [geoBocaDoCano(), matEscuro]] });
 no('TuboGases', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoSistemaDeGases(), matAco]] });
 no('GuardaMao', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoGuardaMao(), matPolimero], [geoRasgosDoGuardaMao(), matEscuro]] });
+// Acessórios: acompanham o conjunto superior
+no('LPVO', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoLPVO(), matAcessorio], [geoLentesDaLuneta(), matLente]] });
+no('NGAL', {
+  pai: noSuperior,
+  translacao: DE_VOLTA,
+  partes: [[geoNGAL(), matAcessorioAreia], [geoDetalhesDoNGAL(), matLente]],
+});
+no('Lanterna', {
+  pai: noSuperior,
+  translacao: DE_VOLTA,
+  partes: [[geoLanterna(), matAcessorio], [geoFarolDaLanterna(), matFarol], [geoBotaoDaLanterna(), matEscuro]],
+});
 const noAlavanca = no('AlavancaManejo', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoAlavancaDeManejo(), matAlavanca]] });
 const noTransportador = no('ConjuntoFerrolho', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoTransportador(), matTransportador]] });
 const noFerrolho = no('Ferrolho', { pai: noTransportador, partes: [[geoFerrolho(), matFerrolho]] });

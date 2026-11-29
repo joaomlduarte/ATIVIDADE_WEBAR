@@ -111,7 +111,9 @@ export class ConteudoRA {
     const passo = this.roteiro.passos[this.indice];
     let instante = passo.tempo ?? 0;
 
-    if (passo.animacao) {
+    if (passo.animacao?.ciclo) {
+      instante = this._instanteContinuo(passo.animacao);
+    } else if (passo.animacao) {
       const { inicio, fim } = passo.animacao;
       const duracao = fim - inicio;
       const ciclo = PAUSA_INICIAL + duracao + PAUSA_FINAL;
@@ -122,6 +124,25 @@ export class ConteudoRA {
     // Um pouco antes do fim, para o clipe não voltar ao início ao chegar no último quadro
     this.acao.time = Math.min(instante, this.duracao - 0.001);
     this.misturador.update(0);
+  }
+
+  // Animação contínua: toca os trechos de "abertura" uma vez e depois repete os de
+  // "ciclo" sem parar. Os trechos pulam os tempos mortos do clipe; cada emenda
+  // precisa cair em instantes em que as peças estão na mesma posição.
+  _instanteContinuo({ abertura = [], ciclo, velocidade = 1 }) {
+    const percorrer = (trechos, t) => {
+      for (const [inicio, fim] of trechos) {
+        if (t < fim - inicio) return inicio + t;
+        t -= fim - inicio;
+      }
+      return trechos.at(-1)[1];
+    };
+    const duracao = (trechos) => trechos.reduce((soma, [inicio, fim]) => soma + (fim - inicio), 0);
+
+    let t = (this.tempoNoPasso - PAUSA_INICIAL) * velocidade;
+    if (t <= 0) return (abertura[0] ?? ciclo[0])[0];
+    if (t < duracao(abertura)) return percorrer(abertura, t);
+    return percorrer(ciclo, (t - duracao(abertura)) % duracao(ciclo));
   }
 
   _destacar(nomes) {

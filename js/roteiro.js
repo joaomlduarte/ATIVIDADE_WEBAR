@@ -35,13 +35,14 @@ export const roteiro = {
     rotacaoY: 0, // graus
     naoDestacar: ['Escuro'], // materiais do .glb que nunca piscam
     // Peças que ficam translúcidas nos passos com "corte: true", para mostrar o mecanismo
-    corte: ['ReceptorSuperior', 'ReceptorInferior', 'GuardaMao', 'Cano', 'Carregador', 'Coronha'],
+    corte: ['ReceptorSuperior', 'ReceptorInferior', 'GuardaMao', 'Cano', 'Carregador', 'Coronha', 'LPVO', 'NGAL', 'Lanterna'],
     // Enquadramento inicial do modo 3D: ponto observado e espaço que precisa caber na tela
     enquadramento: { alvo: [0, 0.58, 0], largura: 2.1, altura: 2 },
   },
 
   // Cada passo usa OU "animacao" (trecho do clipe, em segundos, repetido em laço)
-  // OU "tempo" (pose parada do clipe).
+  // OU "tempo" (pose parada do clipe). "animacao" também aceita a forma contínua
+  // { abertura: [[inicio, fim], ...], ciclo: [[inicio, fim], ...], velocidade }.
   //   capitulo:  nome do grupo de passos, mostrado no painel
   //   corte:     true para deixar a carcaça translúcida
   //   destaques: nomes das peças do .glb que piscam no passo
@@ -79,7 +80,7 @@ export const roteiro = {
         'Encaixe a alavanca de manejo no trilho interno do receptor superior e, em seguida, deslize o conjunto do ferrolho por trás até o fim.',
       animacao: { inicio: 0, fim: 2.5 },
       destaques: ['ConjuntoFerrolho', 'AlavancaManejo'],
-      setas: [{ tipo: 'reta', de: p(-430, 215), para: p(-250, 215), cor: AMARELO }],
+      setas: [{ tipo: 'reta', de: p(-430, 105), para: p(-250, 105), cor: AMARELO }],
       alertas: [
         {
           nivel: 'info',
@@ -133,7 +134,7 @@ export const roteiro = {
       descricao:
         'Com a arma descarregada, puxe e solte a alavanca de manejo para conferir o curso do ferrolho, e verifique se os dois pinos estão totalmente travados.',
       tempo: 8,
-      setas: [{ tipo: 'reta', de: p(-215, 150), para: p(-215, 60), cor: VERDE }],
+      setas: [{ tipo: 'reta', de: p(-240, 140), para: p(-240, 45), cor: VERDE }],
       etiquetas: [
         { texto: 'Alavanca de manejo', posicao: p(-320, 150), alvo: p(-212, 28) },
         { texto: 'Janela de ejeção', posicao: p(-20, 150, 60), alvo: p(-65, 0, 20) },
@@ -238,6 +239,33 @@ export const roteiro = {
         {
           nivel: 'info',
           texto: 'Funcionamento semiautomático: um disparo a cada acionamento do gatilho, enquanto houver munição.',
+        },
+      ],
+    },
+    {
+      capitulo: 'Funcionamento',
+      titulo: 'Ciclo completo em sequência',
+      descricao:
+        'Tudo junto, sem pausas: o carregador entra, a alavanca de manejo alimenta o primeiro cartucho e os disparos se repetem. A cada acionamento do gatilho, o ciclo de gases extrai, ejeta e alimenta de novo.',
+      // Animação contínua: "abertura" toca uma vez (municiar e alimentar) e "ciclo" se repete
+      // (disparo, recuo com ejeção, retorno). Os trechos pulam os tempos mortos do clipe.
+      animacao: {
+        abertura: [[8.1, 9.7], [10, 12.5]],
+        ciclo: [[13.55, 14.5], [15.6, 16.95], [18.2, 19]],
+        velocidade: 1.8,
+      },
+      corte: true,
+      destaques: ['ConjuntoFerrolho', 'Gatilho', 'Cao'],
+      etiquetas: [{ texto: 'Estojos ejetados', posicao: p(-20, 150, 190), alvo: p(-95, 50, 185) }],
+      alertas: [
+        {
+          nivel: 'perigo',
+          texto: 'Arma municiada e em disparo: cano em direção segura, alvo identificado e ninguém ao lado da janela de ejeção.',
+          posicao: p(-60, 110),
+        },
+        {
+          nivel: 'info',
+          texto: 'Cada disparo exige soltar e acionar o gatilho de novo. Use "Repetir" para ver o carregador entrar outra vez.',
         },
       ],
     },

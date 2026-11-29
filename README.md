@@ -7,7 +7,7 @@ as setas de movimento, a animação de cada passo e os alertas de segurança. Na
 **Área escolhida:** educação, instrução técnica. O guia tem dois capítulos:
 
 - **Montagem:** os conjuntos principais, o ferrolho e a alavanca de manejo no receptor superior, o encaixe pelo pino dianteiro e o fechamento pelo pino traseiro.
-- **Funcionamento:** o ciclo de disparo com o mecanismo em vista em corte, da alimentação ao retorno do ferrolho, passando pela tomada de gases, extração e ejeção.
+- **Funcionamento:** o ciclo de disparo com o mecanismo em vista em corte, da alimentação ao retorno do ferrolho, passando pela tomada de gases, extração e ejeção. O último passo mostra tudo em sequência contínua: o carregador entra e os disparos se repetem.
 
 > Conteúdo educativo sobre mecânica, em modelo esquemático. O manuseio de armas de fogo é restrito por lei
 > a pessoas autorizadas e treinadas. Este guia não substitui o manual do fabricante nem a instrução presencial.
@@ -17,7 +17,7 @@ as setas de movimento, a animação de cada passo e os alertas de segurança. Na
 | Requisito | Onde está |
 | --- | --- |
 | Aplicação web com WebAR, acessível por navegador | `index.html` + rastreamento de marcador com AR.js (`js/ar-marcador.js`) |
-| Modelo 3D otimizado `.glb` | `assets/modelos/ar15.glb`: 824 KB, 20.294 triângulos, sem texturas |
+| Modelo 3D otimizado `.glb` | `assets/modelos/ar15.glb`: 1.012 KB, 25.654 triângulos, sem texturas, com luneta LPVO, módulo laser NGAL e lanterna lateral |
 | Setas direcionais | `js/setas.js`: setas retas e curvas, animadas |
 | Animações de montagem | Animação `Sequencia` dentro do `.glb`, tocada por trechos em `js/conteudo.js` |
 | Alertas visuais | `js/alertas.js` (ícones e etiquetas 3D sobre o modelo) e faixas coloridas na tela (`js/hud.js`) |
