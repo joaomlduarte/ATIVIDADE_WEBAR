@@ -22,7 +22,7 @@ const GRAU = Math.PI / 180;
 
 const ESCALA = 0.0021; // unidades do marcador por milímetro (fuzil com ~1,8 marcador de comprimento)
 const ALTURA_CANO = 300; // altura do eixo do cano acima do marcador, em mm
-const DURACAO = 20; // duração da linha do tempo, em segundos
+const DURACAO = 24.5; // duração da linha do tempo, em segundos
 const CURSO = 95; // recuo do conjunto do ferrolho, em mm
 
 const PINO_DIANTEIRO = [-14, -26];
@@ -922,7 +922,10 @@ const noFerrolho = no('Ferrolho', { pai: noTransportador, partes: [[geoFerrolho(
 // Uma única animação, "Sequencia". Cada passo do roteiro toca um trecho dela.
 //   Montagem:        0 a 2,5 ferrolho e alavanca | 2,5 a 5 encaixe dianteiro | 5 a 7,5 fechamento
 //   Funcionamento:   8 a 10 carregador | 10 a 13,5 alimentação | 13,5 a 15,5 disparo
-//                    15,5 a 18 extração e ejeção | 18 a 20 retorno
+//                    15,5 a 18 extração e ejeção | 18 a 19,5 retorno
+//   Recarga:         20 a 24,2. Começa com o ferrolho preso atrás (carregador vazio): o
+//                    carregador cai, entra outro e o retém solta o ferrolho. Entre 19,9 e 20
+//                    as peças saltam para essa pose; esse intervalo nunca é tocado.
 const suave = (u) => u * u * (3 - 2 * u);
 const limitar = (v, minimo = 0, maximo = 1) => Math.min(maximo, Math.max(minimo, v));
 const arredondar = (t) => +t.toFixed(4);
@@ -1059,6 +1062,8 @@ const recuo = new Curva([
   [10, 0], [11, -CURSO], [11.4, -CURSO], [12.4, 0], // manejo: puxar e soltar a alavanca
   [15.6, 0], [16.4, -CURSO], // recuo pelos gases
   [18.2, -CURSO], [19, 0], // retorno pela mola
+  [19.9, 0], [20, -CURSO, 'linear'], // recarga: ferrolho preso atrás pelo retém
+  [23.2, -CURSO], [23.6, 0], // retém acionado: o ferrolho avança e alimenta
 ]);
 animarTranslacao(noTransportador, new Curva([[1, -260], [2.2, 0], ...recuo.chaves.slice(1, -1)]));
 animarTranslacao(noAlavanca, new Curva([[0.2, -230], [1.1, 0], [10, 0], [11, -CURSO], [11.4, -CURSO], [12.4, 0]]));
@@ -1070,6 +1075,7 @@ const destrancado = new Curva([
   [2, 1], [2.2, 0],
   [10, 0], [10.2, 1], [12.2, 1], [12.4, 0],
   [15.6, 0], [15.8, 1], [18.8, 1], [19, 0],
+  [19.9, 0], [20, 1, 'linear'], [23.45, 1], [23.6, 0],
 ]);
 animarTranslacao(noFerrolho, Curva.de([...destrancado.tempos()].sort((a, b) => a - b), (t) => 8 * destrancado.valor(t)));
 animarGiro(noFerrolho, X, Curva.de([...destrancado.tempos()].sort((a, b) => a - b), (t) => 22.5 * destrancado.valor(t)));
@@ -1077,11 +1083,14 @@ const faceDoFerrolho = (t) => -8 + recuo.valor(t) + 8 * destrancado.valor(t);
 
 // --- mecanismo de disparo: o cão fica armado (deitado para trás) e cai ao acionar o gatilho
 animarGiro(noCao, Z, new Curva([[14, 95], [14.12, 0, 'linear'], [15.8, 0], [16.15, 95]]));
-animarGiro(noGatilho, Z, new Curva([[13.6, 0], [13.95, -12], [18.2, -12], [18.6, 0]]));
+animarGiro(noGatilho, Z, new Curva([[13.6, 0], [13.95, -12], [18.2, -12], [18.6, 0], [19.9, 0], [20, -12, 'linear'], [20.4, 0]]));
 
 // --- carregador e munição
-const carregadorFora = new Curva([[8.2, -80], [9.6, 0]]);
+// Na recarga, o carregador vazio cai e some; outro aparece embaixo e sobe até travar
+const carregadorFora = new Curva([[8.2, -80], [9.6, 0], [20.3, 0], [20.9, -110], [21.5, -110], [22.6, 0]]);
+const escalaDoCarregador = new Curva([[20.7, 1], [20.95, 0.001], [21.45, 0.001], [21.7, 1]]);
 animarTranslacao(noCarregador, 0, carregadorFora);
+animarEscala(noCarregador, escalaDoCarregador, escalaDoCarregador, escalaDoCarregador);
 
 // Posição da base de um cartucho empurrado pelo ferrolho, do carregador até a câmara
 function alimentacao(t, alturaNoCarregador) {
@@ -1151,7 +1160,15 @@ const subidaNoCarregador = new Curva([[12.4, -29.5], [12.9, -19]]);
 function cartucho2(t) {
   if (t < 18.2) return { x: -70, y: subidaNoCarregador.valor(t) + carregadorFora.valor(t), inclinacao: 4 };
   if (t < 19) return alimentacao(t, -19);
+  if (t < 19.95) return { x: -8, y: 0, inclinacao: 0 };
+  // Recarga: some com o carregador vazio, volta no carregador novo e é alimentado pelo ferrolho
+  if (t < 23.2) return { x: -70, y: -19 + carregadorFora.valor(t), inclinacao: 4 };
+  if (t < 23.6) return alimentacao(t, -19);
   return { x: -8, y: 0, inclinacao: 0 };
+}
+{
+  const escala = Curva.de(temposDaMunicao, (t) => (t < 19.95 ? 1 : t < 21.45 ? 0.001 : escalaDoCarregador.valor(t)));
+  animarEscala(noCartucho2, escala, escala, escala);
 }
 animarTranslacao(
   noCartucho2,

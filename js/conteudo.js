@@ -129,20 +129,31 @@ export class ConteudoRA {
   // Animação contínua: toca os trechos de "abertura" uma vez e depois repete os de
   // "ciclo" sem parar. Os trechos pulam os tempos mortos do clipe; cada emenda
   // precisa cair em instantes em que as peças estão na mesma posição.
-  _instanteContinuo({ abertura = [], ciclo, velocidade = 1 }) {
+  //
+  // Com "disparos" e "recarga", o laço passa a ser: (disparos - 1) ciclos, o
+  // "ultimoDisparo" (que termina com o ferrolho preso atrás) e a recarga.
+  // Um trecho é [inicio, fim] ou [inicio, fim, lentidao]: lentidao 2 toca na metade da velocidade.
+  _instanteContinuo({ abertura = [], ciclo, velocidade = 1, disparos = 0, ultimoDisparo = [], recarga = [] }) {
+    const tamanho = ([inicio, fim, lentidao = 1]) => (fim - inicio) * lentidao;
+    const duracao = (trechos) => trechos.reduce((soma, trecho) => soma + tamanho(trecho), 0);
     const percorrer = (trechos, t) => {
-      for (const [inicio, fim] of trechos) {
-        if (t < fim - inicio) return inicio + t;
-        t -= fim - inicio;
+      for (const trecho of trechos) {
+        if (t < tamanho(trecho)) return trecho[0] + t / (trecho[2] ?? 1);
+        t -= tamanho(trecho);
       }
       return trechos.at(-1)[1];
     };
-    const duracao = (trechos) => trechos.reduce((soma, [inicio, fim]) => soma + (fim - inicio), 0);
 
     let t = (this.tempoNoPasso - PAUSA_INICIAL) * velocidade;
     if (t <= 0) return (abertura[0] ?? ciclo[0])[0];
     if (t < duracao(abertura)) return percorrer(abertura, t);
-    return percorrer(ciclo, (t - duracao(abertura)) % duracao(ciclo));
+    t -= duracao(abertura);
+
+    if (!(disparos > 0 && recarga.length)) return percorrer(ciclo, t % duracao(ciclo));
+    const rajada = duracao(ciclo) * (disparos - 1);
+    t %= rajada + duracao(ultimoDisparo) + duracao(recarga);
+    if (t < rajada) return percorrer(ciclo, t % duracao(ciclo));
+    return percorrer([...ultimoDisparo, ...recarga], t - rajada);
   }
 
   _destacar(nomes) {

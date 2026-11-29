@@ -230,7 +230,7 @@ export const roteiro = {
       titulo: 'Retorno e novo ciclo',
       descricao:
         'A mola recuperadora, comprimida no recuo, empurra o conjunto do ferrolho para a frente, alimentando o próximo cartucho. O gatilho precisa ser solto para um novo disparo.',
-      animacao: { inicio: 18, fim: 20 },
+      animacao: { inicio: 18, fim: 19.5 },
       corte: true,
       destaques: ['MolaRecuperadora', 'Amortecedor', 'Cartucho2'],
       setas: [{ tipo: 'reta', de: p(-345, 80), para: p(-120, 80), cor: VERDE }],
@@ -246,17 +246,25 @@ export const roteiro = {
       capitulo: 'Funcionamento',
       titulo: 'Ciclo completo em sequência',
       descricao:
-        'Tudo junto, sem pausas: o carregador entra, a alavanca de manejo alimenta o primeiro cartucho e os disparos se repetem. A cada acionamento do gatilho, o ciclo de gases extrai, ejeta e alimenta de novo.',
+        'Tudo junto, sem pausas: o carregador entra, a alavanca de manejo alimenta o primeiro cartucho e os disparos se repetem. Depois de 10 disparos o carregador esvazia e o ferrolho fica preso atrás: o carregador vazio sai, entra outro e o retém do ferrolho é acionado para voltar a atirar.',
       // Animação contínua: "abertura" toca uma vez (municiar e alimentar) e "ciclo" se repete
       // (disparo, recuo com ejeção, retorno). Os trechos pulam os tempos mortos do clipe.
+      // Depois de "disparos" tiros, o último termina com o ferrolho preso atrás e entra a
+      // "recarga" (o terceiro número do trecho a deixa mais lenta que os disparos).
       animacao: {
         abertura: [[8.1, 9.7], [10, 12.5]],
         ciclo: [[13.55, 14.5], [15.6, 16.95], [18.2, 19]],
         velocidade: 1.8,
+        disparos: 10,
+        ultimoDisparo: [[13.55, 14.5], [15.6, 16.95]],
+        recarga: [[20, 24.2, 1.6]],
       },
       corte: true,
       destaques: ['ConjuntoFerrolho', 'Gatilho', 'Cao'],
-      etiquetas: [{ texto: 'Estojos ejetados', posicao: p(-20, 150, 190), alvo: p(-95, 50, 185) }],
+      etiquetas: [
+        { texto: 'Estojos ejetados', posicao: p(-20, 150, 190), alvo: p(-95, 50, 185) },
+        { texto: 'Retém do ferrolho', posicao: p(-10, -120, -110), alvo: p(-75, -21, -17) },
+      ],
       alertas: [
         {
           nivel: 'perigo',
