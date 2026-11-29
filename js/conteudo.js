@@ -71,6 +71,8 @@ export class ConteudoRA {
     this._limparIndicadores();
     this._cortar(passo.corte ? this.roteiro.modelo.corte ?? [] : []);
     this._destacar(passo.destaques ?? []);
+    this.jogo = null;
+    if (passo.interativo) this._iniciarInterativo(passo.interativo);
 
     for (const seta of passo.setas ?? []) {
       this.indicadores.add(seta.tipo === 'curva' ? criarSetaCurva(seta) : criarSetaReta(seta));
@@ -89,15 +91,96 @@ export class ConteudoRA {
     return passo;
   }
 
-  // Recomeça a animação do passo atual
+  // Recomeça a animação do passo atual (no passo interativo, volta ao estado inicial)
   repetir() {
     this.tempoNoPasso = 0;
+    const passo = this.roteiro.passos[this.indice];
+    if (passo?.interativo) this._iniciarInterativo(passo.interativo);
+  }
+
+  // ---------------------------------------------------------- passo interativo
+  // A pessoa clica nas peças para executar as ações. O roteiro descreve os estados
+  // (pose parada do clipe, dica e peças clicáveis) e as ações (peça clicada, trechos
+  // do clipe a tocar e estado seguinte). "aoMudarInterativo" avisa a interface.
+  _iniciarInterativo(config) {
+    this.jogo = { config, estado: config.inicio, instante: config.estados[config.inicio].instante, fila: [], t: 0, disparos: 0 };
+    this._anunciarInterativo();
+  }
+
+  anunciarInterativo() {
+    this._anunciarInterativo();
+  }
+
+  _anunciarInterativo(aviso = null) {
+    const jogo = this.jogo;
+    const estado = jogo.config.estados[jogo.estado];
+    const ocupado = jogo.fila.length > 0;
+    this._destacar(ocupado ? [] : estado.pecas ?? []);
+    this.aoMudarInterativo?.({
+      dica: estado.dica,
+      aviso,
+      ocupado,
+      disparos: jogo.disparos,
+      capacidade: jogo.config.capacidade,
+    });
+  }
+
+  // Nome da peça clicável atingida por um raio (a primeira da lista de interseções
+  // que pertence a uma peça usada em alguma ação), ou null.
+  pecaClicavel(intersecoes) {
+    if (!this.jogo) return null;
+    const nomes = new Set(this.jogo.config.acoes.map((acao) => acao.peca));
+    for (const { object } of intersecoes) {
+      for (let no = object; no && no !== this.modelo; no = no.parent) {
+        if (nomes.has(no.name)) return no.name;
+      }
+    }
+    return null;
+  }
+
+  // Executa a ação ligada à peça clicada, se ela vale no estado atual
+  clicar(peca) {
+    const jogo = this.jogo;
+    if (!jogo || jogo.fila.length) return;
+    const acao = jogo.config.acoes.find((a) => a.de === jogo.estado && a.peca === peca);
+    if (!acao) {
+      this._anunciarInterativo(jogo.config.avisos?.[peca] ?? 'Essa ação não vale agora.');
+      return;
+    }
+    let { trechos, para } = acao;
+    if (acao.disparo) {
+      jogo.disparos += 1;
+      if (jogo.disparos >= jogo.config.capacidade && acao.ultimo) ({ trechos, para } = acao.ultimo);
+    }
+    if (acao.recarrega) jogo.disparos = 0;
+    jogo.fila = trechos.map((trecho) => [...trecho]);
+    jogo.t = 0;
+    jogo.destino = para;
+    this._anunciarInterativo();
+  }
+
+  _avancarInterativo(dt) {
+    const jogo = this.jogo;
+    if (!jogo.fila.length) return;
+    jogo.t += dt * (jogo.config.velocidade ?? 1);
+    while (jogo.fila.length && jogo.t >= jogo.fila[0][1] - jogo.fila[0][0]) {
+      jogo.t -= jogo.fila[0][1] - jogo.fila[0][0];
+      jogo.fila.shift();
+    }
+    if (jogo.fila.length) {
+      jogo.instante = jogo.fila[0][0] + jogo.t;
+    } else {
+      jogo.estado = jogo.destino;
+      jogo.instante = jogo.config.estados[jogo.estado].instante;
+      this._anunciarInterativo();
+    }
   }
 
   atualizar(dt) {
     if (this.indice < 0) return;
     this.relogio += dt;
     this.tempoNoPasso += dt;
+    if (this.jogo) this._avancarInterativo(dt);
     this._aplicarInstante();
 
     const brilho = 0.3 + 0.28 * Math.sin(this.relogio * 5);
@@ -111,7 +194,9 @@ export class ConteudoRA {
     const passo = this.roteiro.passos[this.indice];
     let instante = passo.tempo ?? 0;
 
-    if (passo.animacao?.ciclo) {
+    if (this.jogo) {
+      instante = this.jogo.instante;
+    } else if (passo.animacao?.ciclo) {
       instante = this._instanteContinuo(passo.animacao);
     } else if (passo.animacao) {
       const { inicio, fim } = passo.animacao;

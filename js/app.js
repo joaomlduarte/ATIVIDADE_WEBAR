@@ -99,6 +99,7 @@ function irPara(indice) {
   indicePasso = indice;
   tempoNoPasso = 0;
   hud.mostrarPasso(indice, conteudo.irParaPasso(indice));
+  if (conteudo.jogo) conteudo.anunciarInterativo(); // a dica do passo interativo substitui a descrição
   hud.auto(autoAtivo, segundosDoPasso());
   hud.progressoDoAuto(0);
 }
@@ -106,19 +107,60 @@ function irPara(indice) {
 // Avanço automático: cada passo fica na tela pelo tempo do roteiro e passa sozinho
 // ao seguinte (do último volta ao primeiro). No modo RA o tempo só corre com o
 // marcador à vista, para nenhum passo passar sem ser visto.
+// null = passo interativo, em que o avanço automático não conta tempo
 function segundosDoPasso() {
-  return roteiro.passos[indicePasso].duracao ?? roteiro.automatico?.segundosPorPasso ?? 10;
+  const passo = roteiro.passos[indicePasso];
+  if (passo.interativo) return null;
+  return passo.duracao ?? roteiro.automatico?.segundosPorPasso ?? 10;
 }
 
 function avancarSozinho(dt) {
-  if (!autoAtivo || !modo || (modo === 'ra' && !ancora.visible)) return;
+  if (!autoAtivo || !modo || (modo === 'ra' && !ancora.visible) || segundosDoPasso() === null) return;
   tempoNoPasso += dt;
   hud.progressoDoAuto(tempoNoPasso / segundosDoPasso());
   if (tempoNoPasso >= segundosDoPasso()) irPara((indicePasso + 1) % roteiro.passos.length);
 }
 
+// ------------------------------------------------------------ cliques nas peças
+// No passo interativo, um clique (ou toque) sem arrastar aciona a peça apontada.
+conteudo.aoMudarInterativo = (info) => hud.interativo(info);
+
+const raio = new THREE.Raycaster();
+function pecaSobOPonteiro(evento) {
+  if (!camera || !conteudo.jogo || !ancora.visible) return null;
+  const area = tela.getBoundingClientRect();
+  const x = ((evento.clientX - area.left) / area.width) * 2 - 1;
+  const y = -((evento.clientY - area.top) / area.height) * 2 + 1;
+  // Raio montado à mão: serve também para a câmera do modo RA, cuja projeção vem do AR.js
+  camera.updateMatrixWorld();
+  raio.ray.origin.setFromMatrixPosition(camera.matrixWorld);
+  raio.ray.direction.set(x, y, 0.5).unproject(camera).sub(raio.ray.origin).normalize();
+  return conteudo.pecaClicavel(raio.intersectObject(conteudo.modelo, true));
+}
+
+let toque = null;
+tela.addEventListener('pointerdown', (evento) => (toque = { x: evento.clientX, y: evento.clientY }));
+tela.addEventListener('pointerup', (evento) => {
+  const parado = toque && Math.hypot(evento.clientX - toque.x, evento.clientY - toque.y) < 8;
+  toque = null;
+  if (!parado) return; // foi um arrasto para girar a câmera
+  const peca = pecaSobOPonteiro(evento);
+  if (peca) conteudo.clicar(peca);
+});
+tela.addEventListener('pointermove', (evento) => {
+  if (evento.pointerType !== 'mouse' || evento.buttons) return;
+  tela.style.cursor = pecaSobOPonteiro(evento) ? 'pointer' : '';
+});
+
 // Acesso pelo console do navegador, útil para depurar: guiaRA.irPara(6), guiaRA.conteudo...
-window.guiaRA = { roteiro, conteudo, irPara };
+window.guiaRA = {
+  roteiro,
+  conteudo,
+  irPara,
+  get camera() {
+    return camera;
+  },
+};
 
 // Trocar de modo recarrega a página: é a forma mais simples de liberar a câmera
 function alternarModo() {

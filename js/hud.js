@@ -67,10 +67,21 @@ export class Hud {
     });
   }
 
+  // ---------------------------------------------------------- passo interativo
+  // Mostra, no lugar da descrição, o que a pessoa deve clicar agora
+  interativo({ dica, aviso, ocupado, disparos, capacidade }) {
+    const contagem = capacidade ? ` Disparos: ${disparos} de ${capacidade}.` : '';
+    porId('passo-descricao').textContent = (ocupado ? 'Em movimento…' : aviso ? `${aviso} ${dica}` : dica) + contagem;
+  }
+
   // ---------------------------------------------------------- avanço automático
   // Estado do botão: ligado (com os segundos do passo atual) ou pausado
   auto(ativo, segundos) {
     porId('botao-auto').setAttribute('aria-pressed', String(ativo));
+    if (segundos === null) {
+      porId('auto-texto').textContent = 'Passo interativo · o avanço automático espera aqui';
+      return;
+    }
     porId('auto-texto').textContent = ativo
       ? `Avanço automático · ${segundos} s por passo · toque para pausar`
       : 'Avanço automático pausado · toque para retomar';
@@ -146,7 +157,8 @@ export class Hud {
     porId('passo-titulo').textContent = passo.titulo;
     porId('passo-descricao').textContent = passo.descricao;
     porId('botao-anterior').disabled = indice === 0;
-    porId('botao-repetir').disabled = !passo.animacao;
+    porId('botao-repetir').disabled = !(passo.animacao || passo.interativo);
+    porId('rotulo-repetir').textContent = passo.interativo ? 'Reiniciar' : 'Repetir';
     porId('rotulo-proximo').textContent = indice === this.total - 1 ? 'Recomeçar' : 'Próximo';
 
     this.pontos.forEach((ponto, i) => {

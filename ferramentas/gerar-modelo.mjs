@@ -517,12 +517,18 @@ function geoReceptorInferior() {
   // Tubo do amortecedor, com a porca-castelo e a placa traseira
   g.revolucao([[-402, 13], [-400.5, 14.5], [-262, 14.5], [-262, 18], [-250, 18], [-250, 16], [-222, 16]]);
   g.extrusao(suavizarCantos(retangulo(-249, -244, -26, 19), 2, 2), -13, 13, 1.5);
-  // Lado esquerdo: seletor de tiro e retém do ferrolho
+  // Lado esquerdo: seletor de tiro (o retém do ferrolho é uma peça à parte)
   g.unir(new Geometria().cilindro(5, -17, -14, 16).girarY(-Math.PI / 2).mover(-172, -34, 0));
   g.unir(bloco(-176, -152, -36.5, -31.5, -17.5, -15.5, 2, 0.6));
-  g.unir(bloco(-82, -68, -34, -8, -17, -13.5, 2.5, 1));
   // Lado direito: botão do retém do carregador
   g.unir(bloco(-70, -54, -45, -35, 13.5, 16, 2.5, 0.8));
+  return g;
+}
+
+// Retém do ferrolho, no lado esquerdo: peça separada para poder ser destacada e clicada
+function geoRetemDoFerrolho() {
+  const g = bloco(-84, -66, -36, -6, -18.5, -13.5, 3, 1.2);
+  g.unir(bloco(-82, -68, -20, -9, -20, -18, 2, 0.6)); // tecla
   return g;
 }
 
@@ -876,6 +882,7 @@ const matFarol = material('Farol', [0.95, 0.93, 0.85], 0, 0.2, [0.55, 0.52, 0.42
 no('ReceptorInferior', {
   partes: [[geoReceptorInferior(), matInferior], [geoPunho(), matPolimero], [geoDetalhesDoInferior(), matEscuro]],
 });
+no('RetemFerrolho', { partes: [[geoRetemDoFerrolho(), matPino]] });
 no('Coronha', { partes: [[geoCoronha(), matPolimero], [geoSoleira(), matEscuro]] });
 const noGatilho = no('Gatilho', { partes: [[geoGatilho(), matDisparo]], translacao: [...EIXO_GATILHO, 0] });
 const noCao = no('Cao', { partes: [[geoCao(), matDisparo]], translacao: [...EIXO_CAO, 0] });

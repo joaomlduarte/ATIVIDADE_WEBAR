@@ -279,5 +279,67 @@ export const roteiro = {
         },
       ],
     },
+    {
+      capitulo: 'Interativo',
+      titulo: 'Agora é com você',
+      descricao: 'Clique nas peças destacadas para executar cada ação.',
+      corte: true,
+      // Passo interativo: a pessoa clica (ou toca) nas peças. Cada estado é uma pose parada
+      // do clipe, com a dica e as peças que piscam; cada ação toca trechos do clipe e leva
+      // a outro estado. O avanço automático não conta tempo aqui.
+      interativo: {
+        inicio: 'descarregada',
+        capacidade: 10, // disparos por carregador
+        velocidade: 1.5,
+        estados: {
+          descarregada: { instante: 8.1, pecas: ['Carregador'], dica: 'Clique no carregador para inseri-lo.' },
+          municiada: {
+            instante: 10,
+            pecas: ['AlavancaManejo'],
+            dica: 'Clique na alavanca de manejo para puxar e soltar: o ferrolho leva o primeiro cartucho à câmara.',
+          },
+          pronta: { instante: 13.55, pecas: ['Gatilho'], dica: 'Clique no gatilho para disparar.' },
+          vazia: {
+            instante: 20,
+            pecas: ['Carregador'],
+            dica: 'Carregador vazio: o ferrolho ficou preso atrás. Clique no carregador para trocá-lo.',
+          },
+          recarregada: {
+            instante: 22.8,
+            pecas: ['RetemFerrolho', 'AlavancaManejo'],
+            dica: 'Clique no retém do ferrolho (lado esquerdo) ou na alavanca de manejo para soltar o ferrolho.',
+          },
+        },
+        acoes: [
+          { de: 'descarregada', peca: 'Carregador', trechos: [[8.1, 9.7]], para: 'municiada' },
+          { de: 'municiada', peca: 'AlavancaManejo', trechos: [[10, 12.5]], para: 'pronta' },
+          {
+            de: 'pronta',
+            peca: 'Gatilho',
+            disparo: true,
+            trechos: [[13.55, 14.5], [15.6, 16.95], [18.2, 19]],
+            para: 'pronta',
+            ultimo: { trechos: [[13.55, 14.5], [15.6, 16.95]], para: 'vazia' }, // último cartucho
+          },
+          { de: 'vazia', peca: 'Carregador', recarrega: true, trechos: [[20, 22.8]], para: 'recarregada' },
+          { de: 'recarregada', peca: 'RetemFerrolho', trechos: [[22.8, 24.2]], para: 'pronta' },
+          { de: 'recarregada', peca: 'AlavancaManejo', trechos: [[22.8, 24.2]], para: 'pronta' },
+        ],
+        // Resposta quando a peça clicada não vale no estado atual
+        avisos: {
+          Gatilho: 'Sem cartucho na câmara: o gatilho não dispara.',
+          Carregador: 'O carregador já está no lugar.',
+          AlavancaManejo: 'A alavanca de manejo não é necessária agora.',
+          RetemFerrolho: 'O ferrolho não está preso atrás.',
+        },
+      },
+      etiquetas: [{ texto: 'Retém do ferrolho', posicao: p(-10, -120, -110), alvo: p(-75, -21, -18) }],
+      alertas: [
+        {
+          nivel: 'info',
+          texto: 'Gire o modelo arrastando; clique sem arrastar para acionar uma peça. "Reiniciar" volta ao começo.',
+        },
+      ],
+    },
   ],
 };
