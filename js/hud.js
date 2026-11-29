@@ -38,7 +38,6 @@ export class Hud {
     this.pontos = roteiro.passos.map((passo, indice) => {
       const ponto = document.createElement('button');
       ponto.type = 'button';
-      ponto.setAttribute('role', 'tab');
       ponto.setAttribute('aria-label', `Passo ${indice + 1}: ${passo.titulo}`);
       ponto.addEventListener('click', () => acoes.irPara(indice));
       porId('pontos').append(ponto);
@@ -55,6 +54,7 @@ export class Hud {
 
     window.addEventListener('keydown', (evento) => {
       if (!porId('inicio').hidden || evento.target.closest('input, textarea')) return;
+      if (evento.ctrlKey || evento.metaKey || evento.altKey) return; // Ctrl+R e afins são do navegador
       if (evento.key === 'ArrowRight') acoes.proximo();
       else if (evento.key === 'ArrowLeft') acoes.anterior();
       else if (evento.key.toLowerCase() === 'r') acoes.repetir();
@@ -124,7 +124,8 @@ export class Hud {
     porId('rotulo-proximo').textContent = indice === this.total - 1 ? 'Recomeçar' : 'Próximo';
 
     this.pontos.forEach((ponto, i) => {
-      ponto.setAttribute('aria-selected', String(i === indice));
+      if (i === indice) ponto.setAttribute('aria-current', 'step');
+      else ponto.removeAttribute('aria-current');
       ponto.classList.toggle('feito', i < indice);
     });
 

@@ -50,6 +50,7 @@ export class ConteudoRA {
       objeto.userData.destacavel = !naoDestacar.includes(objeto.material.name);
       objeto.material = objeto.material.clone();
       objeto.userData.emissivoOriginal = objeto.material.emissive.clone();
+      objeto.userData.intensidadeOriginal = objeto.material.emissiveIntensity;
     });
 
     // A animação nunca toca sozinha: a cada quadro o app escolhe o instante do clipe
@@ -126,7 +127,7 @@ export class ConteudoRA {
   _destacar(nomes) {
     for (const malha of this.destacadas) {
       malha.material.emissive.copy(malha.userData.emissivoOriginal);
-      malha.material.emissiveIntensity = 1;
+      malha.material.emissiveIntensity = malha.userData.intensidadeOriginal;
     }
     this.destacadas = [];
 

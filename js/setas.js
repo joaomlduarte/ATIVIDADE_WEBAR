@@ -23,6 +23,10 @@ export function criarSetaReta({ de, para, cor = 0xffb300, espessura = 0.022 }) {
   const inicio = new THREE.Vector3(...de);
   const direcao = new THREE.Vector3(...para).sub(inicio);
   const comprimento = direcao.length();
+  if (!(comprimento > 1e-6)) {
+    console.warn('Roteiro: seta reta com "de" e "para" no mesmo ponto; ela não será desenhada.');
+    return new THREE.Group();
+  }
   direcao.normalize();
 
   const cabeca = Math.min(comprimento * 0.45, espessura * 5);

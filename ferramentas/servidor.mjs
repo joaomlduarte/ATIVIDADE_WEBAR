@@ -47,6 +47,6 @@ createServer(async (pedido, resposta) => {
     resposta.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     resposta.end('Arquivo não encontrado');
   }
-}).listen(PORTA, () => {
+}).listen(PORTA, '127.0.0.1', () => { // só este computador: não expõe a pasta na rede
   console.log(`Guia RA disponível em http://localhost:${PORTA}`);
 });

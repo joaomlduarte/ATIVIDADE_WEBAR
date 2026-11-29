@@ -377,7 +377,7 @@ a:focus-visible {
   background: rgba(255, 179, 0, 0.45);
 }
 
-.pontos button[aria-selected="true"]::before {
+.pontos button[aria-current="step"]::before {
   background: var(--destaque);
 }
 

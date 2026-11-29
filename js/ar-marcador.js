@@ -54,9 +54,20 @@ export async function iniciarRastreamento({ renderer, camera, raizMarcador, font
   }
 
   const origem = new ArToolkitSource(parametros);
+
+  // Desliga a câmera e tira o vídeo da página. Usado quando a abertura falha no meio
+  // do caminho, para a câmera não ficar ligada nem os vídeos se acumularem a cada tentativa.
+  const liberar = () => {
+    const midia = origem.domElement;
+    midia?.srcObject?.getTracks?.().forEach((trilha) => trilha.stop());
+    midia?.remove?.();
+    if (parametros.sourceUrl) URL.revokeObjectURL(parametros.sourceUrl);
+  };
+
   try {
     await new Promise((pronto, falha) => origem.init(pronto, falha));
   } catch (causa) {
+    liberar();
     const codigos = {
       NotAllowedError: 'permissao-negada',
       SecurityError: 'permissao-negada',
@@ -68,56 +79,65 @@ export async function iniciarRastreamento({ renderer, camera, raizMarcador, font
     throw new ErroDeRA(codigos[causa?.name] ?? 'camera', causa);
   }
 
-  const midia = origem.domElement;
-  if (midia.nodeName === 'VIDEO') {
-    midia.muted = true;
-    midia.play().catch(() => {});
-    if (midia.readyState < 3) {
-      await comPrazo(new Promise((pronto) => midia.addEventListener('canplay', pronto, { once: true })), 15, 'camera');
+  try {
+    return await prepararDeteccao();
+  } catch (erro) {
+    liberar();
+    throw erro instanceof ErroDeRA ? erro : new ErroDeRA('camera', erro);
+  }
+
+  async function prepararDeteccao() {
+    const midia = origem.domElement;
+    if (midia.nodeName === 'VIDEO') {
+      midia.muted = true;
+      midia.play().catch(() => {});
+      if (midia.readyState < 3) {
+        await comPrazo(new Promise((pronto) => midia.addEventListener('canplay', pronto, { once: true })), 15, 'camera');
+      }
     }
+    const largura = midia.videoWidth || midia.naturalWidth;
+    const altura = midia.videoHeight || midia.naturalHeight;
+
+    // 2. Motor de detecção (ARToolKit) com os parâmetros de calibração da câmera
+    const contexto = new ArToolkitContext({
+      cameraParametersUrl: `${DADOS_ARJS}data/camera_para.dat`,
+      detectionMode: 'mono',
+    });
+    await comPrazo(new Promise((pronto) => contexto.init(pronto)), 20, 'rede');
+
+    const orientacao = largura > altura ? 'landscape' : 'portrait';
+    contexto.arController.orientation = orientacao;
+    contexto.arController.options.orientation = orientacao;
+
+    // A câmera virtual passa a usar a mesma projeção da câmera real
+    camera.projectionMatrix.copy(contexto.getProjectionMatrix());
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+
+    // 3. Marcador: quando ele aparece, o AR.js posiciona "raizMarcador" sobre ele
+    new ArMarkerControls(contexto, raizMarcador, {
+      type: 'pattern',
+      patternUrl: `${DADOS_ARJS}data/patt.hiro`,
+      changeMatrixMode: 'modelViewMatrix',
+    });
+
+    // O desenho 3D usa a mesma proporção 4:3 do motor de detecção
+    renderer.setPixelRatio(1);
+    renderer.setSize(1280, 960, false);
+
+    function redimensionar() {
+      origem.onResizeElement();
+      origem.copyElementSizeTo(renderer.domElement);
+      if (contexto.arController?.canvas) origem.copyElementSizeTo(contexto.arController.canvas);
+    }
+    redimensionar();
+
+    return {
+      redimensionar,
+      // Processa um quadro e informa se o marcador está visível
+      atualizar() {
+        if (origem.ready) contexto.update(origem.domElement);
+        return raizMarcador.visible;
+      },
+    };
   }
-  const largura = midia.videoWidth || midia.naturalWidth;
-  const altura = midia.videoHeight || midia.naturalHeight;
-
-  // 2. Motor de detecção (ARToolKit) com os parâmetros de calibração da câmera
-  const contexto = new ArToolkitContext({
-    cameraParametersUrl: `${DADOS_ARJS}data/camera_para.dat`,
-    detectionMode: 'mono',
-  });
-  await comPrazo(new Promise((pronto) => contexto.init(pronto)), 20, 'rede');
-
-  const orientacao = largura > altura ? 'landscape' : 'portrait';
-  contexto.arController.orientation = orientacao;
-  contexto.arController.options.orientation = orientacao;
-
-  // A câmera virtual passa a usar a mesma projeção da câmera real
-  camera.projectionMatrix.copy(contexto.getProjectionMatrix());
-  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-
-  // 3. Marcador: quando ele aparece, o AR.js posiciona "raizMarcador" sobre ele
-  new ArMarkerControls(contexto, raizMarcador, {
-    type: 'pattern',
-    patternUrl: `${DADOS_ARJS}data/patt.hiro`,
-    changeMatrixMode: 'modelViewMatrix',
-  });
-
-  // O desenho 3D usa a mesma proporção 4:3 do motor de detecção
-  renderer.setPixelRatio(1);
-  renderer.setSize(1280, 960, false);
-
-  function redimensionar() {
-    origem.onResizeElement();
-    origem.copyElementSizeTo(renderer.domElement);
-    if (contexto.arController?.canvas) origem.copyElementSizeTo(contexto.arController.canvas);
-  }
-  redimensionar();
-
-  return {
-    redimensionar,
-    // Processa um quadro e informa se o marcador está visível
-    atualizar() {
-      if (origem.ready) contexto.update(origem.domElement);
-      return raizMarcador.visible;
-    },
-  };
 }

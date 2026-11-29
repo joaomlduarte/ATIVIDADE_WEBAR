@@ -55,6 +55,8 @@ let camera = null;
 let controles = null;
 let rastreio = null;
 let ultimoVisto = -Infinity;
+let cameraMexida = false; // modo 3D: a pessoa já girou ou aproximou a câmera
+let raEmPaisagem = false; // modo RA: posição do aparelho quando a câmera foi aberta
 let marcadorNaParede = parametros.get('marcador') === 'parede';
 let indicePasso = THREE.MathUtils.clamp((parseInt(parametros.get('passo'), 10) || 1) - 1, 0, roteiro.passos.length - 1);
 
@@ -92,8 +94,14 @@ window.guiaRA = { roteiro, conteudo, irPara };
 
 // Trocar de modo recarrega a página: é a forma mais simples de liberar a câmera
 function alternarModo() {
-  const destino = new URLSearchParams({ modo: modo === 'ra' ? '3d' : 'ra', passo: indicePasso + 1 });
+  recarregarEm(modo === 'ra' ? '3d' : 'ra');
+}
+
+// Recarrega a página em um modo, mantendo o passo atual e as opções da URL
+function recarregarEm(modoDestino) {
+  const destino = new URLSearchParams({ modo: modoDestino, passo: indicePasso + 1 });
   if (marcadorNaParede) destino.set('marcador', 'parede');
+  if (parametros.get('fonte') === 'imagem') destino.set('fonte', 'imagem');
   location.search = destino.toString();
 }
 
@@ -121,14 +129,14 @@ function iniciar3D() {
   if (modo) return;
   modo = '3d';
 
-  camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 50);
+  camera = new THREE.PerspectiveCamera(42, 1, 0.05, 50); // a proporção certa vem em redimensionar()
   controles = new OrbitControls(camera, tela);
+  controles.addEventListener('start', () => (cameraMexida = true));
   controles.target.set(...(roteiro.modelo.enquadramento?.alvo ?? [0, 0.4, 0]));
   controles.enableDamping = true;
   controles.minDistance = 0.8;
   controles.maxDistance = 9;
   controles.maxPolarAngle = Math.PI * 0.49; // não deixa a câmera passar para baixo da bancada
-  enquadrar();
 
   cena.add(criarBancada());
   ancora.visible = true;
@@ -141,8 +149,10 @@ function iniciar3D() {
 // painel de passos cobrem o alto e o pé da tela.
 function enquadrar() {
   const { largura = 2.1, altura = 2 } = roteiro.modelo.enquadramento ?? {};
+  // Uma janela ainda sem tamanho daria uma proporção inválida e a câmera iria para NaN
+  const proporcao = Number.isFinite(camera.aspect) && camera.aspect > 0 ? camera.aspect : 1;
   const metadeVertical = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-  const metadeHorizontal = metadeVertical * camera.aspect;
+  const metadeHorizontal = metadeVertical * proporcao;
   const distancia = Math.max(largura / 2 / metadeHorizontal, altura / 2 / metadeVertical);
   const direcao = new THREE.Vector3(0.55, 0.4, 0.74).normalize();
   camera.position.copy(controles.target).addScaledVector(direcao, distancia);
@@ -207,6 +217,7 @@ async function iniciarRA() {
   hud.avisoDeInicio('Abrindo a câmera…');
 
   const cameraRA = new THREE.Camera(); // a projeção vem da calibração do AR.js
+  raEmPaisagem = window.innerWidth > window.innerHeight;
   try {
     rastreio = await iniciarRastreamento({
       renderer,
@@ -256,14 +267,26 @@ function redimensionar() {
   if (modo === 'ra') {
     rastreio.redimensionar();
   } else if (modo === '3d') {
+    // A página pode abrir com a janela ainda sem tamanho (aba em segundo plano):
+    // espera o próximo "resize" em vez de calcular com zero
+    if (!window.innerWidth || !window.innerHeight) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    // Enquanto a pessoa não mexer na câmera, o conjunto é reenquadrado na nova proporção
+    if (!cameraMexida) enquadrar();
   }
 }
 window.addEventListener('resize', redimensionar);
-window.addEventListener('orientationchange', () => setTimeout(redimensionar, 300));
+window.addEventListener('orientationchange', () =>
+  setTimeout(() => {
+    // A resolução da câmera e a orientação do detector são definidas ao abrir a RA.
+    // Se o aparelho foi virado entre em pé e deitado, a RA é reaberta já na nova posição.
+    if (modo === 'ra' && raEmPaisagem !== window.innerWidth > window.innerHeight) recarregarEm('ra');
+    else redimensionar();
+  }, 300),
+);
 
 const relogio = new THREE.Clock();
 renderer.setAnimationLoop(() => {
