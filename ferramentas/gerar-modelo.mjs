@@ -166,8 +166,11 @@ class Geometria {
     return this;
   }
 
-  // Perfil desenhado no plano XY (vista lateral) e extrudado ao longo de Z
-  extrusao(pontos, z0, z1) {
+  // Perfil desenhado no plano XY (vista lateral) e extrudado ao longo de Z.
+  // "chanfro" quebra as arestas das duas faces, o que dá brilho nas bordas e tira
+  // o aspecto de bloco. Cantos suaves do perfil (menos de ~50°) recebem normais
+  // contínuas, para as curvas não parecerem facetadas.
+  extrusao(pontos, z0, z1, chanfro = 0) {
     const n = pontos.length;
     let area = 0;
     for (let i = 0; i < n; i++) {
@@ -175,23 +178,101 @@ class Geometria {
       area += x0 * y1 - x1 * y0;
     }
     const sentido = area > 0 ? 1 : -1;
+
+    // Normal de cada aresta, apontando para fora
+    const normais = [];
     for (let i = 0; i < n; i++) {
       const [x0, y0] = pontos[i], [x1, y1] = pontos[(i + 1) % n];
       const comprimento = Math.hypot(x1 - x0, y1 - y0);
-      const nx = (sentido * (y1 - y0)) / comprimento, ny = (-sentido * (x1 - x0)) / comprimento;
-      const a = this.vertice(x0, y0, z0, nx, ny, 0);
-      const b = this.vertice(x1, y1, z0, nx, ny, 0);
-      const c = this.vertice(x1, y1, z1, nx, ny, 0);
-      const d = this.vertice(x0, y0, z1, nx, ny, 0);
-      this.quadrilatero(a, b, c, d);
+      normais.push(
+        comprimento > 1e-9
+          ? [(sentido * (y1 - y0)) / comprimento, (-sentido * (x1 - x0)) / comprimento]
+          : normais.at(-1) ?? [1, 0],
+      );
     }
-    const triangulos = triangular(pontos);
+    const normalNoCanto = (aresta, vizinha) => {
+      const a = normais[aresta], b = normais[vizinha];
+      if (a[0] * b[0] + a[1] * b[1] < 0.64) return a; // canto vivo
+      const mx = a[0] + b[0], my = a[1] + b[1], m = Math.hypot(mx, my);
+      return [mx / m, my / m];
+    };
+
+    // Contorno recuado, usado nas duas faces quando há chanfro
+    const internos = pontos.map((p, i) => {
+      if (!chanfro) return p;
+      const a = normais[(i + n - 1) % n], b = normais[i];
+      const fator = chanfro / Math.max(1 + a[0] * b[0] + a[1] * b[1], 0.35);
+      return [p[0] - (a[0] + b[0]) * fator, p[1] - (a[1] + b[1]) * fator];
+    });
+
+    const za = z0 + chanfro, zb = z1 - chanfro;
+    const R = Math.SQRT1_2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [x0, y0] = pontos[i], [x1, y1] = pontos[j];
+      const n0 = normalNoCanto(i, (i + n - 1) % n), n1 = normalNoCanto(i, j);
+      this.quadrilatero(
+        this.vertice(x0, y0, za, n0[0], n0[1], 0),
+        this.vertice(x1, y1, za, n1[0], n1[1], 0),
+        this.vertice(x1, y1, zb, n1[0], n1[1], 0),
+        this.vertice(x0, y0, zb, n0[0], n0[1], 0),
+      );
+      if (!chanfro) continue;
+      const [u0, v0] = internos[i], [u1, v1] = internos[j];
+      for (const [zFora, zFace, nz] of [[za, z0, -1], [zb, z1, 1]]) {
+        this.quadrilatero(
+          this.vertice(x0, y0, zFora, n0[0] * R, n0[1] * R, nz * R),
+          this.vertice(x1, y1, zFora, n1[0] * R, n1[1] * R, nz * R),
+          this.vertice(u1, v1, zFace, n1[0] * R, n1[1] * R, nz * R),
+          this.vertice(u0, v0, zFace, n0[0] * R, n0[1] * R, nz * R),
+        );
+      }
+    }
+
+    const triangulos = triangular(internos);
     for (const [z, nz] of [[z0, -1], [z1, 1]]) {
       const base = this.posicoes.length / 3;
-      for (const [x, y] of pontos) this.vertice(x, y, z, 0, 0, nz);
+      for (const [x, y] of internos) this.vertice(x, y, z, 0, 0, nz);
       for (let i = 0; i < triangulos.length; i += 3) {
         this.triangulo(base + triangulos[i], base + triangulos[i + 1], base + triangulos[i + 2]);
       }
+    }
+    return this;
+  }
+
+  // Sólido de revolução em torno do eixo X. perfil: [x, raio], com x crescente
+  // (o lado de fora fica à esquerda de quem percorre o perfil). Com "suave", as
+  // normais são contínuas ao longo do perfil, para ogivas e arredondamentos.
+  revolucao(perfil, segmentos = SEG, { suave = false, tampas = true } = {}) {
+    const trechos = [];
+    for (let i = 0; i < perfil.length - 1; i++) {
+      const [x0, r0] = perfil[i], [x1, r1] = perfil[i + 1];
+      const comprimento = Math.hypot(x1 - x0, r1 - r0);
+      if (comprimento > 1e-9) trechos.push({ x0, r0, x1, r1, n: [-(r1 - r0) / comprimento, (x1 - x0) / comprimento] });
+    }
+    const media = (a, b) => {
+      const m = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1;
+      return [(a[0] + b[0]) / m, (a[1] + b[1]) / m];
+    };
+    trechos.forEach((t, i) => {
+      const n0 = suave && i > 0 ? media(trechos[i - 1].n, t.n) : t.n;
+      const n1 = suave && i < trechos.length - 1 ? media(t.n, trechos[i + 1].n) : t.n;
+      const base = this.posicoes.length / 3;
+      for (let s = 0; s <= segmentos; s++) {
+        const a = (s / segmentos) * TAU;
+        const c = Math.cos(a), sn = Math.sin(a);
+        this.vertice(t.x0, t.r0 * c, t.r0 * sn, n0[0], n0[1] * c, n0[1] * sn);
+        this.vertice(t.x1, t.r1 * c, t.r1 * sn, n1[0], n1[1] * c, n1[1] * sn);
+      }
+      for (let s = 0; s < segmentos; s++) {
+        const k = base + s * 2;
+        this.quadrilatero(k, k + 1, k + 3, k + 2);
+      }
+    });
+    if (tampas) {
+      const [xi, ri] = perfil[0], [xf, rf] = perfil.at(-1);
+      if (ri > 0) this.coroa(0, ri, xi, segmentos, -1);
+      if (rf > 0) this.coroa(0, rf, xf, segmentos, 1);
     }
     return this;
   }
@@ -225,11 +306,81 @@ class Geometria {
     }
     return this;
   }
+
+  // Gira posições e normais em torno do eixo X (ângulo positivo leva +Y para +Z)
+  girarX(angulo) {
+    const c = Math.cos(angulo), s = Math.sin(angulo);
+    for (const lista of [this.posicoes, this.normais]) {
+      for (let i = 0; i < lista.length; i += 3) {
+        const y = lista[i + 1], z = lista[i + 2];
+        lista[i + 1] = y * c - z * s;
+        lista[i + 2] = y * s + z * c;
+      }
+    }
+    return this;
+  }
 }
 
 // Polígono no plano YZ (seção transversal) extrudado ao longo de X
-function extrusaoX(pontosYZ, x0, x1) {
-  return new Geometria().extrusao(pontosYZ.map(([y, z]) => [-z, y]), x0, x1).girarY(Math.PI / 2);
+function extrusaoX(pontosYZ, x0, x1, chanfro = 0) {
+  return new Geometria().extrusao(pontosYZ.map(([y, z]) => [-z, y]), x0, x1, chanfro).girarY(Math.PI / 2);
+}
+
+// Polígono no plano XZ (vista de cima) extrudado ao longo de Y
+function extrusaoY(pontosXZ, y0, y1, chanfro = 0) {
+  return new Geometria().extrusao(pontosXZ.map(([x, z]) => [x, -z]), y0, y1, chanfro).girarX(-Math.PI / 2);
+}
+
+// Arredonda os cantos de um polígono. "raio" é um número ou uma lista (um por canto).
+function suavizarCantos(pontos, raio, passos = 4) {
+  const n = pontos.length, saida = [];
+  for (let i = 0; i < n; i++) {
+    const p = pontos[i], a = pontos[(i + n - 1) % n], b = pontos[(i + 1) % n];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const d = Math.min(Array.isArray(raio) ? raio[i] : raio, la * 0.45, lb * 0.45);
+    if (!(d > 0.01)) {
+      saida.push(p);
+      continue;
+    }
+    const ini = [p[0] + ((a[0] - p[0]) * d) / la, p[1] + ((a[1] - p[1]) * d) / la];
+    const fim = [p[0] + ((b[0] - p[0]) * d) / lb, p[1] + ((b[1] - p[1]) * d) / lb];
+    for (let k = 0; k <= passos; k++) {
+      const t = k / passos, u = 1 - t;
+      saida.push([u * u * ini[0] + 2 * u * t * p[0] + t * t * fim[0], u * u * ini[1] + 2 * u * t * p[1] + t * t * fim[1]]);
+    }
+  }
+  return saida;
+}
+
+const retangulo = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+// Caixa com as arestas quebradas (perfil XY arredondado e faces Z chanfradas)
+function bloco(x0, x1, y0, y1, z0, z1, raio = 1, chanfro = raio) {
+  return new Geometria().extrusao(suavizarCantos(retangulo(x0, x1, y0, y1), raio, 2), z0, z1, chanfro);
+}
+
+// Trilho Picatinny ao longo de X: base contínua e ressaltos em cauda de andorinha
+function trilho(x0, x1, yBase, yTopo) {
+  const y = yTopo - 5.5;
+  const g = new Geometria().caixa(x0, x1, yBase, y, -8, 8);
+  const ressalto = [[y, -8], [y + 1.6, -10.6], [y + 3.6, -10.6], [y + 5.5, -8.8], [y + 5.5, 8.8], [y + 3.6, 10.6], [y + 1.6, 10.6], [y, 8]];
+  for (let x = x0 + 1.5; x + 5.2 <= x1; x += 10) g.unir(extrusaoX(ressalto, x, x + 5.2, 0.5));
+  return g;
+}
+
+// Rebaixo escuro sobre uma superfície cilíndrica em torno de X (rasgos e janelas).
+// angulo em graus, medido a partir do alto (+Y) em direção ao lado direito (+Z).
+function rasgo(x0, x1, largura, raio, angulo) {
+  const contorno = suavizarCantos(retangulo(x0, x1, -largura / 2, largura / 2), largura * 0.45, 3);
+  return extrusaoY(contorno, raio - 0.6, raio + 0.2).girarX(angulo * GRAU);
+}
+
+// Mira rebatível simplificada, presa ao trilho
+function mira(x0, yTrilho) {
+  const g = bloco(x0, x0 + 22, yTrilho - 1, yTrilho + 6, -10, 10, 1.5);
+  g.extrusao(suavizarCantos([[x0 + 6, yTrilho + 6], [x0 + 16, yTrilho + 6], [x0 + 14.5, yTrilho + 20], [x0 + 7.5, yTrilho + 20]], 1, 2), -5.5, 5.5, 1);
+  g.unir(new Geometria().tubo(5, 2.4, x0 + 8, x0 + 14, 16).mover(0, yTrilho + 22.5, 0));
+  return g;
 }
 
 // Polígono regular com faces planas em cima, embaixo e nos lados
@@ -250,177 +401,289 @@ function estrela(pontas, raioExterno, raioInterno) {
   });
 }
 
-// Disco plano voltado para +Z (detalhes escuros na lateral direita)
-function discoLateral(x, y, z, raio) {
-  return new Geometria().coroa(0, raio, 0, 14, 1).girarY(-Math.PI / 2).mover(x, y, z);
+// Disco plano na lateral (cabeças de pino e botões). lado +1 = direito (+Z), -1 = esquerdo.
+function discoLateral(x, y, z, raio, lado = 1) {
+  return new Geometria().coroa(0, raio, 0, 16, 1).girarY((-lado * Math.PI) / 2).mover(x, y, z);
 }
 
-const SEG = 24;
+const SEG = 36;
 
 // ---------------------------------------------------------------- peças
+// Seção transversal do receptor superior: reta embaixo, bem arredondada em cima
+const SECAO_DO_SUPERIOR = suavizarCantos([[-19.5, -15], [-19.5, 15], [17.5, 15], [17.5, -15]], [3, 3, 10, 10], 6);
+
 function geoReceptorSuperior() {
-  const g = extrusaoX(poligonoRegular(8, 17.5), -200, 0); // corpo
-  g.caixa(-196, 0, 15, 32, -10.5, 10.5); // trilho superior
-  g.caixa(PINO_DIANTEIRO[0] - 7, PINO_DIANTEIRO[0] + 7, -31, -15, -6, 6); // olhal dianteiro
-  g.caixa(PINO_TRASEIRO[0] - 7, PINO_TRASEIRO[0] + 7, -31, -15, -6, 6); // olhal traseiro
-  g.caixa(-122, -108, -7, 7, 15, 22); // defletor de estojos
+  const g = extrusaoX(SECAO_DO_SUPERIOR, -200, 0, 1.2); // corpo
+  g.unir(trilho(-196, -1, 16, 30)); // trilho superior
+  for (const [x] of [PINO_DIANTEIRO, PINO_TRASEIRO]) {
+    g.extrusao(suavizarCantos(retangulo(x - 8, x + 8, -33, -15), [6, 6, 0, 0], 4), -6, 6, 0.8); // olhais dos pinos
+  }
+  g.unir(extrusaoY(suavizarCantos([[-126, 14], [-104, 14], [-104, 19], [-112, 23], [-126, 19]], 1.5, 2), -9, 9, 1.5)); // defletor de estojos
+  g.unir(new Geometria().revolucao([[-210, 6.2], [-209, 7], [-199, 7], [-199, 5.2], [-164, 5.2], [-162, 4]], 20).mover(0, 4, 16.5)); // auxiliar de fechamento
+  g.unir(new Geometria().cilindro(1.6, -103, -29, 10).mover(0, -11.6, 15.4)); // eixo da tampa da janela
+  g.unir(mira(-190, 30));
   return g;
 }
 
 function geoJanelaDeEjecao() {
-  return new Geometria().caixa(-100, -30, -7, 6.8, 17.4, 17.9);
+  return extrusaoX([[-9.5, 14.9], [7, 14.9], [7, 15.5], [-9.5, 15.5]], -100, -32);
 }
 
 function geoCano() {
   const g = new Geometria();
-  g.cilindro(12.5, -25, 0, SEG); // extensão do cano, onde o ferrolho tranca
-  g.cilindro(9, 0, 300, SEG, false, false);
-  g.tronco(9, 7.5, 300, 312, SEG);
-  g.cilindro(7.5, 312, 392, SEG, false, false);
-  g.cilindro(11, 392, 434, SEG); // quebra-chama
+  g.revolucao([
+    [-25, 11.8], [-24, 12.5], [0, 12.5], [0, 9.6], [58, 9.6], [70, 8.6], [300, 8.6], [310, 7.6],
+    [386, 7.6], [386, 6.4], [394, 6.4],
+  ]);
+  // Quebra-chama: corpo oco, com a boca aberta
+  g.revolucao([[394, 6.4], [394, 9.4], [397, 11], [427, 11], [434, 9.6], [434, 5]], SEG, { tampas: false });
+  g.parede(5, 404, 434, 24, -1);
   return g;
 }
 
 function geoBocaDoCano() {
-  return new Geometria().coroa(0, 3.4, 434.4, 16, 1);
+  const g = new Geometria().coroa(0, 5, 404.2, 24, 1); // fundo da boca
+  for (const angulo of [-72, -36, 0, 36, 72]) g.unir(rasgo(405, 427, 3.4, 11, angulo)); // rasgos do quebra-chama
+  return g;
 }
 
 function geoSistemaDeGases() {
   const g = new Geometria();
-  g.cilindro(14, 236, 262, SEG); // bloco de gases
-  g.caixa(240, 258, 10, 21, -6, 6);
-  g.unir(new Geometria().cilindro(2.6, -55, 250, 10).mover(0, 17, 0)); // tubo de gases
+  g.revolucao([[236, 12.5], [238, 14], [260, 14], [262, 12.5]]); // bloco de gases
+  g.unir(bloco(239, 259, 9, 21, -6, 6, 2, 1.2));
+  g.unir(new Geometria().cilindro(2.4, -55, 250, 12).mover(0, 17, 0)); // tubo de gases
   return g;
 }
 
 function geoGuardaMao() {
   const g = new Geometria();
-  g.tubo(24, 21.5, 4, 300, 28);
-  g.caixa(4, 300, 22.5, 30, -10.5, 10.5); // trilho superior
+  g.tubo(24, 21.5, 1, 300, 40);
+  g.revolucao([[1, 24], [1, 25.5], [9, 25.5], [11, 24]], 40, { tampas: false }); // anel de fixação
+  g.revolucao([[292, 24], [294, 25], [300, 25], [300, 24]], 40, { tampas: false });
+  g.unir(trilho(5, 298, 22, 30));
+  g.unir(mira(272, 30));
+  return g;
+}
+
+// Rasgos de fixação de acessórios ao redor do guarda-mão
+function geoRasgosDoGuardaMao() {
+  const g = new Geometria();
+  for (const angulo of [45, 90, 135, 180, 225, 270, 315]) {
+    const largura = angulo % 90 === 0 ? 7 : 5;
+    for (let x = 22; x + 30 <= 288; x += 38) g.unir(rasgo(x, x + 30, largura, 24, angulo));
+  }
   return g;
 }
 
 function geoTransportador() {
   const g = new Geometria();
-  g.cilindro(13, -200, -45, SEG);
-  g.caixa(-112, -55, 12, 22, -5, 5); // chave de gases
+  g.revolucao([
+    [-200, 11.5], [-198.5, 13], [-132, 13], [-130, 11.6], [-74, 11.6], [-72, 13], [-47, 13], [-45, 11.5],
+  ]);
+  g.unir(bloco(-112, -60, 10, 16.5, -4.5, 4.5, 1.2, 0.8)); // chave de gases
+  g.unir(new Geometria().tubo(3.7, 2.7, -76, -48, 14).mover(0, 17, 0));
+  g.unir(new Geometria().cilindro(3, -3, 3, 12).girarY(Math.PI / 2).girarX(-Math.PI / 2).mover(-66, 13.5, 0)); // pino do came
   return g;
 }
 
 function geoFerrolho() {
   const g = new Geometria();
-  g.cilindro(8, -60, -20, 16);
-  g.unir(extrusaoX(estrela(8, 10.4, 7.4), -20, -8)); // ressaltos de trancamento
-  g.caixa(-44, -21, 7, 10.5, -2.5, 2.5); // extrator
+  g.revolucao([[-60, 7], [-58.5, 8], [-20, 8]], 20);
+  g.unir(extrusaoX(estrela(8, 10.4, 7.4), -20, -8, 0.5)); // ressaltos de trancamento
+  g.unir(bloco(-44, -21, 7, 10.5, -2.5, 2.5, 0.8, 0.5)); // extrator
   return g;
 }
 
 function geoAlavancaDeManejo() {
-  const g = new Geometria();
-  g.caixa(-205, -115, 17.5, 21.5, -7, 7);
-  g.caixa(-216, -202, 18.5, 26, -23, 23);
+  const g = extrusaoY(retangulo(-205, -115, -6, 6), 18, 21.5, 0.6);
+  g.unir(
+    extrusaoY(
+      suavizarCantos([[-203, 7], [-205, 23], [-212, 24.5], [-218, 20], [-218, -20], [-212, -24.5], [-205, -23], [-203, -7]], 2, 2),
+      17.5,
+      26,
+      1.2,
+    ),
+  );
   return g;
 }
 
 function geoReceptorInferior() {
   const g = new Geometria();
   g.extrusao(
-    [
-      [0, -19.5], [0, -33], [-12, -36], [-16, -82], [-80, -76], [-84, -48], [-160, -48],
-      [-166, -56], [-194, -56], [-208, -42], [-222, -36], [-222, 17], [-200, 17], [-200, -19.5],
-    ],
-    -13,
-    13,
+    suavizarCantos(
+      [
+        [0, -19.5], [0, -33], [-12, -37], [-15, -84], [-80, -78], [-84, -50], [-160, -50],
+        [-166, -57], [-196, -57], [-210, -42], [-222, -36], [-222, 17], [-200, 17], [-200, -19.5],
+      ],
+      [0, 3, 4, 3, 3, 4, 3, 3, 4, 6, 5, 5, 3, 0],
+      3,
+    ),
+    -14,
+    14,
+    1.6,
   );
-  g.extrusao([[-80, -76], [-80, -80], [-170, -70], [-170, -66]], -4, 4); // guarda-mato
-  g.cilindro(14.5, -402, -222, SEG); // tubo do amortecedor
+  g.extrusao([[-80, -77], [-80, -81], [-148, -85], [-170, -72], [-170, -68], [-147, -81]], -4, 4, 0.8); // guarda-mato
+  // Tubo do amortecedor, com a porca-castelo e a placa traseira
+  g.revolucao([[-402, 13], [-400.5, 14.5], [-262, 14.5], [-262, 18], [-250, 18], [-250, 16], [-222, 16]]);
+  g.extrusao(suavizarCantos(retangulo(-249, -244, -26, 19), 2, 2), -13, 13, 1.5);
+  // Lado esquerdo: seletor de tiro e retém do ferrolho
+  g.unir(new Geometria().cilindro(5, -17, -14, 16).girarY(-Math.PI / 2).mover(-172, -34, 0));
+  g.unir(bloco(-176, -152, -36.5, -31.5, -17.5, -15.5, 2, 0.6));
+  g.unir(bloco(-82, -68, -34, -8, -17, -13.5, 2.5, 1));
+  // Lado direito: botão do retém do carregador
+  g.unir(bloco(-70, -54, -45, -35, 13.5, 16, 2.5, 0.8));
   return g;
 }
 
 function geoPunho() {
-  return new Geometria().extrusao([[-164, -56], [-194, -56], [-234, -136], [-206, -146]], -11, 11);
+  return new Geometria().extrusao(
+    suavizarCantos(
+      [
+        [-164, -57], [-200, -57], [-211, -64], [-222, -92], [-240, -134], [-238, -143],
+        [-212, -151], [-205, -145], [-196, -112], [-188, -103], [-180, -84], [-168, -66],
+      ],
+      3,
+      3,
+    ),
+    -11.5,
+    11.5,
+    2.5,
+  );
 }
 
 function geoDetalhesDoInferior() {
   const g = new Geometria();
-  g.unir(discoLateral(PINO_DIANTEIRO[0], PINO_DIANTEIRO[1], 13.3, 4.2));
-  g.unir(discoLateral(PINO_TRASEIRO[0], PINO_TRASEIRO[1], 13.3, 4.2));
-  g.unir(discoLateral(-62, -40, 13.3, 5)); // retém do carregador
+  for (const lado of [1, -1]) {
+    g.unir(discoLateral(EIXO_CAO[0], EIXO_CAO[1], lado * 14.2, 2.6, lado)); // pinos do cão e do gatilho
+    g.unir(discoLateral(EIXO_GATILHO[0], EIXO_GATILHO[1], lado * 14.2, 2.6, lado));
+  }
+  for (const [x, y] of [PINO_DIANTEIRO, PINO_TRASEIRO]) g.unir(discoLateral(x, y, -14.2, 3.4, -1)); // ponta dos pinos de desmontagem
+  // Ranhuras do punho, dos dois lados
+  for (const lado of [1, -1]) {
+    for (let k = 0; k < 6; k++) {
+      const y = -84 - k * 9;
+      const x = -206 + (y + 84) * 0.42;
+      g.extrusao(retangulo(x - 9, x + 9, y - 1.4, y + 1.4), Math.min(lado * 11.3, lado * 11.75), Math.max(lado * 11.3, lado * 11.75));
+    }
+  }
   return g;
 }
 
+// Coronha retrátil: luva sobre o tubo do amortecedor, soleira e haste diagonal
 function geoCoronha() {
-  return new Geometria().extrusao(
-    [[-255, 17], [-402, 17], [-414, 10], [-414, -112], [-398, -120], [-376, -104], [-340, -44], [-255, -24]],
-    -16,
-    16,
+  const g = extrusaoX(suavizarCantos([[-18, -17], [-18, 17], [19.5, 17], [19.5, -17]], 8, 5), -404, -264, 2);
+  g.extrusao(
+    suavizarCantos([[-394, 19], [-411, 19], [-416, 12], [-416, -108], [-410, -117], [-396, -117], [-390, -106], [-390, -17]], 3, 2),
+    -13,
+    13,
+    2,
   );
+  g.extrusao(suavizarCantos([[-280, -15], [-306, -15], [-393, -96], [-393, -116]], 2, 2), -9, 9, 2);
+  g.unir(bloco(-336, -292, -24.5, -17, -6, 6, 2, 1)); // trava de ajuste
+  return g;
+}
+
+function geoSoleira() {
+  const g = new Geometria().extrusao(suavizarCantos([[-415.5, 13], [-420, 10], [-420, -106], [-415.5, -109]], 1.5, 2), -13, 13, 2);
+  for (let k = 0; k < 9; k++) g.caixa(-420.5, -420, -98 + k * 12, -93 + k * 12, -10, 10); // frisos de borracha
+  return g;
 }
 
 function geoCarregador() {
-  return new Geometria().extrusao(
-    [[-18, -24], [-76, -24], [-76, -86], [-70, -142], [-56, -200], [6, -194], [-8, -140], [-16, -86]],
+  const tras = [[-76, -86], [-70, -142], [-58, -190]];
+  const frente = [[-16, -86], [-8, -140], [4, -185]];
+  const entre = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+
+  const g = new Geometria().extrusao(
+    suavizarCantos(
+      [[-18, -24], [-76, -24], [-76, -86], [-70, -142], [-56, -200], [6, -194], [-8, -140], [-16, -86]],
+      [1, 1, 3, 6, 2, 2, 6, 3],
+      3,
+    ),
     -11,
     11,
+    1.4,
   );
+  // Nervuras de reforço nas duas laterais
+  for (const [f0, f1] of [[0.14, 0.3], [0.42, 0.58], [0.7, 0.86]]) {
+    const nervura = [...tras.map((p, i) => entre(p, frente[i], f0)), ...tras.map((p, i) => entre(p, frente[i], f1)).reverse()];
+    g.extrusao(nervura, -11.9, 11.9, 0.7);
+  }
+  g.extrusao(suavizarCantos([[-59.5, -203.5], [9.5, -197], [8.5, -188.5], [-60.5, -195]], 1.5, 2), -12.6, 12.6, 1.2); // fundo
+  return g;
 }
 
 // Cão e gatilho são desenhados em relação ao próprio eixo de giro
 function geoCao() {
-  return new Geometria().extrusao([[-5, -6], [5, -6], [7, 30], [3, 38], [-5, 38], [-6, 30]], -3, 3);
-}
-
-function geoGatilho() {
-  return new Geometria().extrusao(
-    [[-9, 5], [12, 5], [12, -3], [3, -6], [0, -26], [-6, -27], [-5, -8], [-9, -4]],
-    -3,
-    3,
+  const g = new Geometria().extrusao(
+    suavizarCantos([[-6, -7], [6, -7], [8, 10], [9, 28], [5, 38], [-4, 39], [-7, 31], [-5, 12]], 2.5, 3),
+    -3.2,
+    3.2,
+    0.7,
   );
-}
-
-function geoAmortecedor() {
-  const g = new Geometria();
-  g.cilindro(12, -206, -200, 20);
-  g.cilindro(8.5, -282, -206, 16, true, false);
+  g.unir(new Geometria().cilindro(7.5, -4.2, 4.2, 20).girarY(Math.PI / 2)); // cubo do eixo
   return g;
 }
 
-// Mola desenhada como anéis; a origem fica no fundo do tubo, para comprimir por escala
+function geoGatilho() {
+  const g = new Geometria().extrusao(
+    suavizarCantos([[-10, 5], [13, 5], [13, -2], [4, -6], [2, -16], [-1, -27], [-7, -28], [-6, -16], [-6, -8], [-10, -4]], 1.6, 3),
+    -3.2,
+    3.2,
+    0.7,
+  );
+  g.unir(new Geometria().cilindro(5.5, -4.2, 4.2, 18).girarY(Math.PI / 2));
+  return g;
+}
+
+function geoAmortecedor() {
+  return new Geometria().revolucao([[-282, 7], [-280.5, 8.5], [-207, 8.5], [-207, 12], [-201, 12], [-200, 11]], 24);
+}
+
+// Mola helicoidal; a origem fica no fundo do tubo, para comprimir por escala
 const FUNDO_DO_TUBO = -398;
 const COMPRIMENTO_DA_MOLA = 188;
 function geoMola() {
   const g = new Geometria();
-  const aneis = 14;
-  for (let k = 0; k < aneis; k++) {
-    const x = 2 + ((COMPRIMENTO_DA_MOLA - 2) * k) / (aneis - 1);
-    g.tubo(12, 9.5, x - 1.5, x + 1.5, 10);
+  const voltas = 16, porVolta = 16, lados = 6, raio = 10.75, fio = 1.5;
+  const total = voltas * porVolta;
+  let anterior = null;
+  for (let i = 0; i <= total; i++) {
+    const a = (i / porVolta) * TAU;
+    const x = 2 + ((COMPRIMENTO_DA_MOLA - 4) * i) / total;
+    const anel = [];
+    for (let k = 0; k <= lados; k++) {
+      const b = (k / lados) * TAU;
+      const n = [Math.sin(b), Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a)];
+      anel.push(g.vertice(x + fio * n[0], (raio + fio * Math.cos(b)) * Math.cos(a), (raio + fio * Math.cos(b)) * Math.sin(a), ...n));
+    }
+    if (anterior) for (let k = 0; k < lados; k++) g.quadrilatero(anterior[k], anterior[k + 1], anel[k + 1], anel[k]);
+    anterior = anel;
   }
   return g;
 }
 
 // Cartucho desenhado com a base na origem
 function geoEstojo() {
-  const g = new Geometria();
-  g.cilindro(4.8, 0, 37, 12, true, false);
-  g.tronco(4.8, 3.3, 37, 42, 12);
-  g.cilindro(3.3, 42, 45, 12, false, true);
-  return g;
+  return new Geometria().revolucao(
+    [[0, 4.2], [0.5, 4.8], [1.3, 4.8], [1.6, 4.1], [2.6, 4.1], [3.3, 4.8], [37, 4.7], [41.5, 3.3], [45, 3.3]],
+    20,
+  );
 }
 
 function geoProjetil() {
-  const g = new Geometria();
-  g.cilindro(2.85, 43, 50, 12, true, false);
-  g.tronco(2.85, 0.7, 50, 57, 12);
-  g.coroa(0, 0.7, 57, 12, 1);
-  return g;
+  return new Geometria().revolucao(
+    [[43, 2.85], [48, 2.85], [50.5, 2.65], [52.8, 2.2], [54.8, 1.6], [56.4, 0.9], [57.5, 0]],
+    20,
+    { suave: true },
+  );
 }
 
 // Pino ao longo de Z, com a cabeça do lado direito
 function geoPino() {
-  const g = new Geometria();
-  g.cilindro(3.3, -14, 14, 12);
-  g.cilindro(5, 14, 16, 12);
-  return g.girarY(-Math.PI / 2);
+  return new Geometria()
+    .revolucao([[-14, 2.6], [-13, 3.3], [14, 3.3], [14, 5], [15.4, 5], [16, 4.4]], 16)
+    .girarY(-Math.PI / 2);
 }
 
 // ---------------------------------------------------------------- montagem do glTF
@@ -530,7 +793,7 @@ const matEscuro = material('Escuro', [0.02, 0.02, 0.025], 0, 1);
 no('ReceptorInferior', {
   partes: [[geoReceptorInferior(), matInferior], [geoPunho(), matPolimero], [geoDetalhesDoInferior(), matEscuro]],
 });
-no('Coronha', { partes: [[geoCoronha(), matPolimero]] });
+no('Coronha', { partes: [[geoCoronha(), matPolimero], [geoSoleira(), matEscuro]] });
 const noGatilho = no('Gatilho', { partes: [[geoGatilho(), matDisparo]], translacao: [...EIXO_GATILHO, 0] });
 const noCao = no('Cao', { partes: [[geoCao(), matDisparo]], translacao: [...EIXO_CAO, 0] });
 const noAmortecedor = no('Amortecedor', { partes: [[geoAmortecedor(), matAmortecedor]] });
@@ -555,7 +818,7 @@ no('ReceptorSuperior', {
 });
 no('Cano', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoCano(), matAco], [geoBocaDoCano(), matEscuro]] });
 no('TuboGases', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoSistemaDeGases(), matAco]] });
-no('GuardaMao', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoGuardaMao(), matPolimero]] });
+no('GuardaMao', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoGuardaMao(), matPolimero], [geoRasgosDoGuardaMao(), matEscuro]] });
 const noAlavanca = no('AlavancaManejo', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoAlavancaDeManejo(), matAlavanca]] });
 const noTransportador = no('ConjuntoFerrolho', { pai: noSuperior, translacao: DE_VOLTA, partes: [[geoTransportador(), matTransportador]] });
 const noFerrolho = no('Ferrolho', { pai: noTransportador, partes: [[geoFerrolho(), matFerrolho]] });

@@ -60,7 +60,7 @@ export const roteiro = {
       etiquetas: [
         { texto: 'Conjunto superior', posicao: p(215, 232), alvo: p(215, 182) },
         { texto: 'Ferrolho e alavanca de manejo', posicao: p(-345, 92), alvo: p(-345, 136) },
-        { texto: 'Conjunto inferior', posicao: p(-395, -185), alvo: p(-360, -118) },
+        { texto: 'Conjunto inferior', posicao: p(-395, -185), alvo: p(-350, -67) },
         { texto: 'Carregador', posicao: p(130, -215), alvo: p(4, -215) },
       ],
       alertas: [

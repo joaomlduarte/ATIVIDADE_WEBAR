@@ -17,7 +17,7 @@ as setas de movimento, a animação de cada passo e os alertas de segurança. Na
 | Requisito | Onde está |
 | --- | --- |
 | Aplicação web com WebAR, acessível por navegador | `index.html` + rastreamento de marcador com AR.js (`js/ar-marcador.js`) |
-| Modelo 3D otimizado `.glb` | `assets/modelos/ar15.glb`: 155 KB, 3.186 triângulos, sem texturas |
+| Modelo 3D otimizado `.glb` | `assets/modelos/ar15.glb`: 824 KB, 20.294 triângulos, sem texturas |
 | Setas direcionais | `js/setas.js`: setas retas e curvas, animadas |
 | Animações de montagem | Animação `Sequencia` dentro do `.glb`, tocada por trechos em `js/conteudo.js` |
 | Alertas visuais | `js/alertas.js` (ícones e etiquetas 3D sobre o modelo) e faixas coloridas na tela (`js/hud.js`) |
