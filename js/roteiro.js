@@ -267,11 +267,6 @@ export const roteiro = {
       ],
       alertas: [
         {
-          nivel: 'perigo',
-          texto: 'Arma municiada e em disparo: cano em direção segura, alvo identificado e ninguém ao lado da janela de ejeção.',
-          posicao: p(-60, 110),
-        },
-        {
           nivel: 'info',
           texto: 'Cada disparo exige soltar e acionar o gatilho de novo. Use "Repetir" para ver o carregador entrar outra vez.',
         },
