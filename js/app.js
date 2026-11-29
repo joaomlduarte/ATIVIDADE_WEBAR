@@ -58,6 +58,7 @@ let ultimoVisto = -Infinity;
 let autoAtivo = (roteiro.automatico?.ativo ?? true) && parametros.get('auto') !== '0'; // &auto=0 abre pausado
 let tempoNoPasso = 0; // segundos do passo atual já contados pelo avanço automático
 let cameraMexida = false; // modo 3D: a pessoa já girou ou aproximou a câmera
+let primeiraPessoa = parametros.get('vista') === '1p'; // modo 3D: vista de quem empunha a arma
 let raEmPaisagem = false; // modo RA: posição do aparelho quando a câmera foi aberta
 let marcadorNaParede = parametros.get('marcador') === 'parede';
 let indicePasso = THREE.MathUtils.clamp((parseInt(parametros.get('passo'), 10) || 1) - 1, 0, roteiro.passos.length - 1);
@@ -70,6 +71,10 @@ const hud = new Hud(roteiro, {
   repetir: () => conteudo.repetir(),
   irPara,
   alternarModo,
+  alternarVista: () => {
+    primeiraPessoa = !primeiraPessoa;
+    aplicarVista();
+  },
   alternarAuto: () => {
     autoAtivo = !autoAtivo;
     hud.auto(autoAtivo, segundosDoPasso());
@@ -126,6 +131,7 @@ function recarregarEm(modoDestino) {
   if (marcadorNaParede) destino.set('marcador', 'parede');
   if (parametros.get('fonte') === 'imagem') destino.set('fonte', 'imagem');
   if (!autoAtivo) destino.set('auto', '0');
+  if (primeiraPessoa) destino.set('vista', '1p');
   location.search = destino.toString();
 }
 
@@ -166,6 +172,26 @@ function iniciar3D() {
   ancora.visible = true;
   redimensionar();
   hud.entrarNoModo('3d');
+  aplicarVista();
+}
+
+// Alterna a câmera do modo 3D entre a vista livre (conjunto enquadrado) e a
+// primeira pessoa. Nas duas a pessoa ainda pode girar e aproximar com o dedo.
+function aplicarVista() {
+  if (modo !== '3d') return;
+  const vista = primeiraPessoa ? roteiro.modelo.primeiraPessoa : null;
+  camera.fov = vista?.campo ?? 42;
+  camera.updateProjectionMatrix();
+  if (vista) {
+    controles.target.set(...vista.alvo);
+    camera.position.set(...vista.camera);
+    cameraMexida = true; // não reenquadrar ao redimensionar
+  } else {
+    controles.target.set(...(roteiro.modelo.enquadramento?.alvo ?? [0, 0.4, 0]));
+    cameraMexida = false;
+    enquadrar();
+  }
+  hud.vista(primeiraPessoa);
 }
 
 // Afasta a câmera o suficiente para o conjunto caber na tela, em pé ou deitada.

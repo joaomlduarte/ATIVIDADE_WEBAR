@@ -41,6 +41,9 @@ export const roteiro = {
     corte: ['ReceptorSuperior', 'ReceptorInferior', 'GuardaMao', 'Cano', 'Carregador', 'Coronha', 'LPVO', 'NGAL', 'Lanterna'],
     // Enquadramento inicial do modo 3D: ponto observado e espaço que precisa caber na tela
     enquadramento: { alvo: [0, 0.58, 0], largura: 2.1, altura: 2 },
+    // Vista em primeira pessoa do modo 3D: a câmera fica atrás e acima da coronha, do
+    // lado esquerdo, olhando ao longo do cano, como quem empunha a arma. "campo" em graus.
+    primeiraPessoa: { camera: p(-570, 165, -75), alvo: p(300, -150, 45), campo: 55 },
   },
 
   // Cada passo usa OU "animacao" (trecho do clipe, em segundos, repetido em laço)

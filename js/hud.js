@@ -52,6 +52,7 @@ export class Hud {
     porId('botao-modo').addEventListener('click', acoes.alternarModo);
     porId('botao-apoio').addEventListener('click', acoes.alternarApoio);
     porId('botao-auto').addEventListener('click', acoes.alternarAuto);
+    porId('botao-vista').addEventListener('click', acoes.alternarVista);
 
     window.addEventListener('keydown', (evento) => {
       if (!porId('inicio').hidden || evento.target.closest('input, textarea')) return;
@@ -113,8 +114,14 @@ export class Hud {
     porId('selo-modo').textContent = modo === 'ra' ? 'RA' : '3D';
     porId('botao-modo').textContent = modo === 'ra' ? 'Ver em 3D' : 'Usar câmera';
     porId('botao-apoio').hidden = modo !== 'ra';
+    porId('botao-vista').hidden = modo !== '3d'; // no modo RA a câmera é a do aparelho
     porId('inicio').hidden = true;
     for (const id of ['barra', 'alertas', 'painel']) porId(id).hidden = false;
+  }
+
+  // Botão da vista do modo 3D: mostra a vista para a qual o toque leva
+  vista(primeiraPessoa) {
+    porId('botao-vista').textContent = primeiraPessoa ? 'Vista livre' : '1ª pessoa';
   }
 
   // Botão que informa onde o marcador está: deitado na mesa ou em pé, na parede ou em outra tela
