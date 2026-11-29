@@ -27,6 +27,9 @@ export const roteiro = {
   aviso:
     'Conteúdo educativo sobre mecânica. O manuseio de armas de fogo é restrito por lei a pessoas autorizadas e treinadas.',
 
+  // Avanço automático dos passos. Um passo pode ter "duracao" própria, em segundos.
+  automatico: { ativo: true, segundosPorPasso: 10 },
+
   modelo: {
     arquivo: 'assets/modelos/ar15.glb',
     clipe: 'Sequencia', // nome da animação dentro do .glb
@@ -245,6 +248,7 @@ export const roteiro = {
     {
       capitulo: 'Funcionamento',
       titulo: 'Ciclo completo em sequência',
+      duracao: 26, // tempo para os 10 disparos, a recarga e a volta a atirar
       descricao:
         'Tudo junto, sem pausas: o carregador entra, a alavanca de manejo alimenta o primeiro cartucho e os disparos se repetem. Depois de 10 disparos o carregador esvazia e o ferrolho fica preso atrás: o carregador vazio sai, entra outro e o retém do ferrolho é acionado para voltar a atirar.',
       // Animação contínua: "abertura" toca uma vez (municiar e alimentar) e "ciclo" se repete

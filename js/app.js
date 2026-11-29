@@ -55,6 +55,8 @@ let camera = null;
 let controles = null;
 let rastreio = null;
 let ultimoVisto = -Infinity;
+let autoAtivo = (roteiro.automatico?.ativo ?? true) && parametros.get('auto') !== '0'; // &auto=0 abre pausado
+let tempoNoPasso = 0; // segundos do passo atual já contados pelo avanço automático
 let cameraMexida = false; // modo 3D: a pessoa já girou ou aproximou a câmera
 let raEmPaisagem = false; // modo RA: posição do aparelho quando a câmera foi aberta
 let marcadorNaParede = parametros.get('marcador') === 'parede';
@@ -68,6 +70,10 @@ const hud = new Hud(roteiro, {
   repetir: () => conteudo.repetir(),
   irPara,
   alternarModo,
+  alternarAuto: () => {
+    autoAtivo = !autoAtivo;
+    hud.auto(autoAtivo, segundosDoPasso());
+  },
   alternarApoio: () => {
     marcadorNaParede = !marcadorNaParede;
     apoiarConteudo();
@@ -86,7 +92,24 @@ function apoiarConteudo() {
 function irPara(indice) {
   if (indice < 0 || indice >= roteiro.passos.length) return;
   indicePasso = indice;
+  tempoNoPasso = 0;
   hud.mostrarPasso(indice, conteudo.irParaPasso(indice));
+  hud.auto(autoAtivo, segundosDoPasso());
+  hud.progressoDoAuto(0);
+}
+
+// Avanço automático: cada passo fica na tela pelo tempo do roteiro e passa sozinho
+// ao seguinte (do último volta ao primeiro). No modo RA o tempo só corre com o
+// marcador à vista, para nenhum passo passar sem ser visto.
+function segundosDoPasso() {
+  return roteiro.passos[indicePasso].duracao ?? roteiro.automatico?.segundosPorPasso ?? 10;
+}
+
+function avancarSozinho(dt) {
+  if (!autoAtivo || !modo || (modo === 'ra' && !ancora.visible)) return;
+  tempoNoPasso += dt;
+  hud.progressoDoAuto(tempoNoPasso / segundosDoPasso());
+  if (tempoNoPasso >= segundosDoPasso()) irPara((indicePasso + 1) % roteiro.passos.length);
 }
 
 // Acesso pelo console do navegador, útil para depurar: guiaRA.irPara(6), guiaRA.conteudo...
@@ -102,6 +125,7 @@ function recarregarEm(modoDestino) {
   const destino = new URLSearchParams({ modo: modoDestino, passo: indicePasso + 1 });
   if (marcadorNaParede) destino.set('marcador', 'parede');
   if (parametros.get('fonte') === 'imagem') destino.set('fonte', 'imagem');
+  if (!autoAtivo) destino.set('auto', '0');
   location.search = destino.toString();
 }
 
@@ -294,6 +318,7 @@ renderer.setAnimationLoop(() => {
   if (!camera) return;
   if (modo === 'ra') seguirMarcador(dt);
   controles?.update();
+  avancarSozinho(dt);
   conteudo.atualizar(dt);
   renderer.render(cena, camera);
 });

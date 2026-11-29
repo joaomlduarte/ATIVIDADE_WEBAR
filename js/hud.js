@@ -51,6 +51,7 @@ export class Hud {
     porId('botao-repetir').addEventListener('click', acoes.repetir);
     porId('botao-modo').addEventListener('click', acoes.alternarModo);
     porId('botao-apoio').addEventListener('click', acoes.alternarApoio);
+    porId('botao-auto').addEventListener('click', acoes.alternarAuto);
 
     window.addEventListener('keydown', (evento) => {
       if (!porId('inicio').hidden || evento.target.closest('input, textarea')) return;
@@ -58,7 +59,25 @@ export class Hud {
       if (evento.key === 'ArrowRight') acoes.proximo();
       else if (evento.key === 'ArrowLeft') acoes.anterior();
       else if (evento.key.toLowerCase() === 'r') acoes.repetir();
+      else if (evento.key === ' ' && !evento.target.closest('button, a')) {
+        evento.preventDefault();
+        acoes.alternarAuto();
+      }
     });
+  }
+
+  // ---------------------------------------------------------- avanço automático
+  // Estado do botão: ligado (com os segundos do passo atual) ou pausado
+  auto(ativo, segundos) {
+    porId('botao-auto').setAttribute('aria-pressed', String(ativo));
+    porId('auto-texto').textContent = ativo
+      ? `Avanço automático · ${segundos} s por passo · toque para pausar`
+      : 'Avanço automático pausado · toque para retomar';
+  }
+
+  // Quanto do tempo do passo já passou (0 a 1)
+  progressoDoAuto(fracao) {
+    porId('auto-barra').style.width = `${Math.round(Math.min(Math.max(fracao, 0), 1) * 1000) / 10}%`;
   }
 
   // ---------------------------------------------------------- tela inicial

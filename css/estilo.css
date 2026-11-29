@@ -394,6 +394,39 @@ a:focus-visible {
   color: var(--texto-suave);
 }
 
+/* Avanço automático: o botão liga e pausa, e a barra enche até a troca de passo */
+.auto {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  overflow: hidden;
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--texto-suave);
+  font: 600 12.5px/1.2 inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.auto__barra {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: rgba(255, 179, 0, 0.24);
+}
+
+.auto__texto {
+  position: relative;
+}
+
+.auto[aria-pressed="false"] .auto__barra {
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .painel__botoes {
   display: grid;
   grid-template-columns: 1fr 1fr 1.2fr;
